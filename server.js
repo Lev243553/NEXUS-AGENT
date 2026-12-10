@@ -314,7 +314,7 @@ async function runAgent(agent, prompt, context, previous) {
   const isProgrammer = agent.id === 'programmer';
 
   const system = [
-    `Ты агент \${agent.name} (\${agent.role}) в NEXUS AI STUDIO.`,
+    `Ты агент ${agent.name} (${agent.role}) в NEXUS AI STUDIO.`,
     agent.task,
     isDirector
       ? 'Ты только руководишь проектом: анализируй запрос и составляй конкретный технический план. НЕ пиши код и НЕ создавай файлы.'
@@ -330,15 +330,15 @@ async function runAgent(agent, prompt, context, previous) {
     : '{"summary":"краткий итог работы","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JavaScript"}}';
 
   const user = [
-    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n\${prompt}`,
-    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n\${context}`,
-    previous ? `ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\n\${previous}` : '',
+    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}`,
+    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n${context}`,
+    previous ? `ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\n${previous}` : '',
     isDirector
       ? 'Составь последовательный план: цель, структура страниц и файлов, функции, дизайн, логика, проверки. Не возвращай код. Поле files оставь пустым объектом.'
       : isProgrammer
         ? 'Ты главный разработчик. Создай рабочую основу проекта и обязательно верни index.html. При необходимости добавь style.css, script.js и другие файлы. Код должен быть полным, но без лишних комментариев и повторов. Все файлы передавай строковыми значениями внутри files.'
         : 'Реализуй свою часть проекта. Возвращай полный текст каждого созданного или изменённого файла. Если изменений не требуется, верни пустой объект files. Не удаляй нужные файлы предыдущих агентов.',
-    `ФОРМАТ ОТВЕТА (строго JSON): \${schema}`,
+    `ФОРМАТ ОТВЕТА (строго JSON): ${schema}`,
     'Не используй Markdown fences. Не добавляй пояснения вне JSON.'
   ].filter(Boolean).join('\n\n');
 
@@ -393,7 +393,7 @@ async function runAgent(agent, prompt, context, previous) {
       if (attempt === 2) break;
 
       const repairPrompt = [
-        `ПРЕДЫДУЩИЙ ОТВЕТ НЕ ПРОШЁЛ ПРОВЕРКУ: \${error.message}`,
+        `ПРЕДЫДУЩИЙ ОТВЕТ НЕ ПРОШЁЛ ПРОВЕРКУ: ${error.message}`,
         isDirector
           ? 'Сгенерируй заново только валидный JSON вида {"summary":"...","plan":"подробный план","files":{}}. План обязателен. Не пиши код.'
           : isProgrammer
@@ -414,7 +414,7 @@ async function runAgent(agent, prompt, context, previous) {
   }
 
   throw new Error(
-    `Агент \${agent.name}: не удалось получить корректный JSON после 3 попыток. \${lastError?.message || 'Неизвестная ошибка'}. Попробуйте сократить запрос.`
+    `Агент ${agent.name}: не удалось получить корректный JSON после 3 попыток. ${lastError?.message || 'Неизвестная ошибка'}. Попробуйте сократить запрос.`
   );
 }
 async function generateProject(prompt, allowedAgents) {
