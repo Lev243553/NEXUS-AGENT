@@ -209,9 +209,16 @@ async function initializeDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
-    -- Upgrade an older nexus_payments table created by a previous deployment.
-    -- CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
+    -- Upgrade older nexus_payments tables created by previous deployments.
+    -- CREATE TABLE IF NOT EXISTS does not add missing columns to an existing table.
     ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS id UUID;
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS amount_usdt NUMERIC(18,2);
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS usdt_rub_rate NUMERIC(18,6);
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS provider_payment_id TEXT;
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS payment_url TEXT;
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending';
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+
     UPDATE nexus_payments SET id = gen_random_uuid() WHERE id IS NULL;
     ALTER TABLE nexus_payments ALTER COLUMN id SET DEFAULT gen_random_uuid();
     ALTER TABLE nexus_payments ALTER COLUMN id SET NOT NULL;
