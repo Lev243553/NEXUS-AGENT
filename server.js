@@ -314,33 +314,33 @@ async function runAgent(agent, prompt, context, previous) {
   const isProgrammer = agent.id === 'programmer';
 
   const system = [
-    \`Ты агент \${agent.name} (\${agent.role}) в NEXUS AI STUDIO.\`,
+    `Ты агент \${agent.name} (\${agent.role}) в NEXUS AI STUDIO.`,
     agent.task,
     isDirector
       ? 'Ты только руководишь проектом: анализируй запрос и составляй конкретный технический план. НЕ пиши код и НЕ создавай файлы.'
       : 'Работай над общим веб-проектом. Создавай или изменяй файлы по плану Director и сохраняй полезные решения предыдущих агентов.',
     'Не выдумывай выполненные тесты.',
     'Твой ответ обязан быть одним корректным JSON-объектом. Никакого Markdown и текста до или после JSON.',
-    'Все значения JSON должны быть корректно экранированы. Переводы строк внутри строк JSON записывай как \\\\n.',
+    'Все значения JSON должны быть корректно экранированы. Переводы строк внутри строк JSON записывай как \\n.',
     'Не обрывай JSON. Если ответ не помещается, сокращай комментарии и реализацию, но обязательно закрывай все строки, массивы и объекты.'
-  ].join('\\n');
+  ].join('\n');
 
   const schema = isDirector
     ? '{"summary":"краткое описание задачи","plan":"подробный технический план реализации","files":{}}'
     : '{"summary":"краткий итог работы","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JavaScript"}}';
 
   const user = [
-    \`ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\\n\${prompt}\`,
-    \`ТЕХНИЧЕСКИЙ КОНТЕКСТ:\\n\${context}\`,
-    previous ? \`ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\\n\${previous}\` : '',
+    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n\${prompt}`,
+    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n\${context}`,
+    previous ? `ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\n\${previous}` : '',
     isDirector
       ? 'Составь последовательный план: цель, структура страниц и файлов, функции, дизайн, логика, проверки. Не возвращай код. Поле files оставь пустым объектом.'
       : isProgrammer
         ? 'Ты главный разработчик. Создай рабочую основу проекта и обязательно верни index.html. При необходимости добавь style.css, script.js и другие файлы. Код должен быть полным, но без лишних комментариев и повторов. Все файлы передавай строковыми значениями внутри files.'
         : 'Реализуй свою часть проекта. Возвращай полный текст каждого созданного или изменённого файла. Если изменений не требуется, верни пустой объект files. Не удаляй нужные файлы предыдущих агентов.',
-    \`ФОРМАТ ОТВЕТА (строго JSON): \${schema}\`,
+    `ФОРМАТ ОТВЕТА (строго JSON): \${schema}`,
     'Не используй Markdown fences. Не добавляй пояснения вне JSON.'
-  ].filter(Boolean).join('\\n\\n');
+  ].filter(Boolean).join('\n\n');
 
   const messages = [
     { role: 'system', content: system },
@@ -367,7 +367,7 @@ async function runAgent(agent, prompt, context, previous) {
     const cleanFiles = {};
     for (const [filename, content] of Object.entries(parsed.files)) {
       if (typeof filename !== 'string' || typeof content !== 'string') continue;
-      const cleanName = filename.replace(/\\\\/g, '/').replace(/^\\/+/, '');
+      const cleanName = filename.replace(/\\/g, '/').replace(/^\/+/, '');
       if (!cleanName || cleanName.includes('..') || cleanName.length > 180) continue;
       cleanFiles[cleanName] = content.slice(0, 500_000);
     }
@@ -393,14 +393,14 @@ async function runAgent(agent, prompt, context, previous) {
       if (attempt === 2) break;
 
       const repairPrompt = [
-        \`ПРЕДЫДУЩИЙ ОТВЕТ НЕ ПРОШЁЛ ПРОВЕРКУ: \${error.message}\`,
+        `ПРЕДЫДУЩИЙ ОТВЕТ НЕ ПРОШЁЛ ПРОВЕРКУ: \${error.message}`,
         isDirector
           ? 'Сгенерируй заново только валидный JSON вида {"summary":"...","plan":"подробный план","files":{}}. План обязателен. Не пиши код.'
           : isProgrammer
             ? 'Исправь ответ программиста. Верни только валидный JSON вида {"summary":"...","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JavaScript"}}. Обязательно сохрани хотя бы один непустой файл и обязательно index.html. Не оборачивай JSON в Markdown. Все кавычки и переносы строк внутри кода корректно экранируй.'
             : 'Исправь ответ агента. Верни только валидный JSON вида {"summary":"...","files":{"путь/к/файлу":"полное содержимое"}}. Если изменений не нужно, используй "files":{}. Не добавляй текст вне JSON.',
         'Не объясняй ошибку и не пересказывай задачу. Верни исправленный JSON целиком.'
-      ].join('\\n');
+      ].join('\n');
 
       raw = await callClodex([
         ...messages,
@@ -414,7 +414,7 @@ async function runAgent(agent, prompt, context, previous) {
   }
 
   throw new Error(
-    \`Агент \${agent.name}: не удалось получить корректный JSON после 3 попыток. \${lastError?.message || 'Неизвестная ошибка'}. Попробуйте сократить запрос.\`
+    `Агент \${agent.name}: не удалось получить корректный JSON после 3 попыток. \${lastError?.message || 'Неизвестная ошибка'}. Попробуйте сократить запрос.`
   );
 }
 async function generateProject(prompt, allowedAgents) {
