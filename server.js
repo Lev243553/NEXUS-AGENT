@@ -310,81 +310,121 @@ function normalizeFiles(files) {
 }
 
 async function runAgent(agent, prompt, context, previous) {
+  const isDirector = agent.id === 'director';
   const system = [
-    `Ты агент ${agent.name} (${agent.role}) в NEXUS AI STUDIO.`,
+    \`Ты агент \${agent.name} (\${agent.role}) в NEXUS AI STUDIO.\`,
     agent.task,
-    'Работай над одним общим веб-проектом. Не выдумывай выполненные тесты.',
-    'Если создаёшь или изменяешь файлы, возвращай полный текст каждого изменённого файла.',
-    'Сохраняй полезные решения предыдущих агентов и не удаляй работающую функциональность без причины.',
+    isDirector
+      ? 'Ты только руководишь проектом: анализируй запрос и составляй конкретный технический план. НЕ пиши код и НЕ создавай файлы.'
+      : 'Работай над общим веб-проектом. Создавай или изменяй файлы по плану Director и сохраняй полезные решения предыдущих агентов.',
+    'Не выдумывай выполненные тесты.',
     'Твой ответ обязан быть одним корректным JSON-объектом. Никакого Markdown и текста до или после JSON.',
-    'Все значения JSON должны быть корректно экранированы. Код файлов передавай строками JSON.'
+    'Все значения JSON должны быть корректно экранированы. Переводы строк внутри строк JSON записывай как \\n.'
   ].join('\n');
 
+  const schema = isDirector
+    ? '{"summary":"краткое описание задачи","plan":"подробный технический план реализации","files":{}}'
+    : '{"summary":"краткий итог работы","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JavaScript"}}';
+
   const user = [
-    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}`,
-    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n${context}`,
-    previous ? `РЕЗУЛЬТАТ ПРЕДЫДУЩЕГО АГЕНТА:\n${previous}` : '',
-    'Верни строго JSON: {"summary":"краткий итог","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JS"}}.',
-    'Не помещай тройные кавычки Markdown внутрь ответа. Если файл не нужен, не включай его.'
+    \`ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n\${prompt}\`,
+    \`ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n\${context}\`,
+    previous ? \`ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\n\${previous}\` : '',
+    isDirector
+      ? 'Составь последовательный план: цель, структура страниц и файлов, функции, дизайн, логика, проверки. Не возвращай код. Поле files оставь пустым объектом.'
+      : 'Реализуй свою часть проекта. Возвращай полный текст каждого созданного или изменённого файла. Не удаляй нужные файлы предыдущих агентов.',
+    \`ФОРМАТ ОТВЕТА (строго JSON): \${schema}\`,
+    'Не используй Markdown fences. Не добавляй пояснения вне JSON.'
   ].filter(Boolean).join('\n\n');
 
   const messages = [
     { role: 'system', content: system },
     { role: 'user', content: user }
   ];
-  const raw = await callClodex(messages, { max_tokens: 12000 });
+
+  const validate = (raw) => {
+    const parsed = extractJson(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Ответ не является JSON-объектом');
+    }
+    if (typeof parsed.summary !== 'string') parsed.summary = '';
+    if (isDirector) {
+      if (typeof parsed.plan !== 'string' || !parsed.plan.trim()) {
+        throw new Error('Director не вернул технический план');
+      }
+      parsed.files = {};
+      return parsed;
+    }
+    if (!parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) {
+      throw new Error('В JSON отсутствует объект files');
+    }
+    return parsed;
+  };
+
+  const raw = await callClodex(messages, {
+    max_tokens: isDirector ? 3500 : 12000,
+    temperature: 0.15
+  });
 
   try {
-    const parsed = extractJson(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Ответ не является JSON-объектом');
-    if (!parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) throw new Error('В JSON отсутствует объект files');
-    return parsed;
+    return validate(raw);
   } catch (firstError) {
-    // One repair attempt handles occasional prose, broken escaping, or truncated formatting.
+    const repairPrompt = isDirector
+      ? 'Предыдущий ответ не прошёл проверку. Верни заново только валидный JSON вида {"summary":"...","plan":"подробный план","files":{}}. Не пиши код и не добавляй текст вне JSON. План обязателен.'
+      : 'Исправь предыдущий ответ. Верни только валидный JSON вида {"summary":"...","files":{"index.html":"полный код","style.css":"полный код","script.js":"полный код"}}. Сохрани код файлов и корректно экранируй все кавычки и переносы строк. Никакого текста вне JSON.';
     const repaired = await callClodex([
       ...messages,
       { role: 'assistant', content: raw.slice(0, 24000) },
-      { role: 'user', content: 'Исправь предыдущий ответ. Верни только один полностью корректный JSON-объект формата {"summary":"...","files":{"index.html":"...","style.css":"...","script.js":"..."}}. Сохрани весь код файлов. Никакого текста вне JSON.' }
-    ], { max_tokens: 12000 });
+      { role: 'user', content: repairPrompt }
+    ], {
+      max_tokens: isDirector ? 3500 : 12000,
+      temperature: 0.1
+    });
+
     try {
-      const parsed = extractJson(repaired);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) {
-        throw new Error('Исправленный ответ не содержит объект files');
-      }
-      return parsed;
-    } catch {
-      throw new Error(`Агент ${agent.name} не смог вернуть корректный JSON даже после повторной попытки. Попробуйте сократить запрос.`);
+      return validate(repaired);
+    } catch (repairError) {
+      throw new Error(
+        \`Агент \${agent.name}: некорректный ответ после двух попыток. \${repairError.message}. Сократите запрос или повторите запуск.\`
+      );
     }
   }
 }
-
 async function generateProject(prompt, allowedAgents) {
   let files = {};
   let summary = '';
+  let plan = '';
   let previous = '';
 
   for (const agent of allowedAgents) {
     const result = await runAgent(
       agent,
       prompt,
-      'Стек: статический адаптивный frontend HTML/CSS/JavaScript. Серверные API добавляй только если они прямо нужны запросу.',
+      'Стек: адаптивный frontend HTML/CSS/JavaScript. Серверные API добавляй только если они прямо нужны запросу.',
       previous
     );
-    if (result.files) files = { ...files, ...normalizeFiles(result.files) };
-    summary = result.summary || summary;
+
+    if (agent.id === 'director') {
+      plan = result.plan;
+      summary = result.summary || summary;
+    } else {
+      if (result.files) files = { ...files, ...normalizeFiles(result.files) };
+      summary = result.summary || summary;
+    }
+
     previous = JSON.stringify({
+      directorPlan: plan,
       summary,
       files: Object.fromEntries(Object.entries(files).map(([name, value]) => [name, value.slice(0, 12000)]))
     }).slice(0, 30000);
   }
 
   if (!files['index.html']) {
-    throw new Error('Команда не создала index.html. Уточните запрос и попробуйте ещё раз.');
+    throw new Error('Команда не создала index.html. Проверьте, что выбран PROGRAMMER, и попробуйте ещё раз.');
   }
 
-  return { summary, files };
+  return { summary, plan, files };
 }
-
 async function reserveDailyRequest(userId, plan) {
   const client = await pool.connect();
   try {
