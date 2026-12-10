@@ -212,6 +212,7 @@ async function initializeDatabase() {
     -- Upgrade older nexus_payments tables created by previous deployments.
     -- CREATE TABLE IF NOT EXISTS does not add missing columns to an existing table.
     ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS id UUID;
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS payment_id UUID;
     ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS amount_usdt NUMERIC(18,2);
     ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS usdt_rub_rate NUMERIC(18,6);
     ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS provider_payment_id TEXT;
@@ -220,6 +221,7 @@ async function initializeDatabase() {
     ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
 
     UPDATE nexus_payments SET id = gen_random_uuid() WHERE id IS NULL;
+    UPDATE nexus_payments SET payment_id = id WHERE payment_id IS NULL;
     ALTER TABLE nexus_payments ALTER COLUMN id SET DEFAULT gen_random_uuid();
     ALTER TABLE nexus_payments ALTER COLUMN id SET NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS nexus_payments_id_uidx ON nexus_payments(id);
@@ -481,8 +483,8 @@ app.post('/api/billing/checkout', asyncRoute(async (req, res) => {
 
   await pool.query(
     `INSERT INTO nexus_payments
-       (id,user_id,plan,amount_rub,amount_usdt,usdt_rub_rate,provider_payment_id,payment_url,status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')`,
+       (id,payment_id,user_id,plan,amount_rub,amount_usdt,usdt_rub_rate,provider_payment_id,payment_url,status)
+     VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,'pending')`,
     [paymentId, req.userId, plan, amountRub, amountUsdt, rate, providerId, paymentUrl]
   );
 
