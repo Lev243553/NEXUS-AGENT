@@ -75,7 +75,7 @@ let usdtRubCache = { rate: null, updatedAt: 0 };
 
 async function getUsdtRubRate() {
   // Optional manual override avoids depending on CoinGecko rate limits.
-  const configuredRate = Number(process.env.RUB_PER_USDT);
+  const configuredRate = Number(process.env.RUB_PER_USDT || '82.44');
   if (Number.isFinite(configuredRate) && configuredRate > 0) {
     usdtRubCache = { rate: configuredRate, updatedAt: Date.now() };
     return configuredRate;
@@ -409,7 +409,7 @@ app.get('/api/billing/rate', asyncRoute(async (_req, res) => {
     base: 'USDT',
     quote: 'RUB',
     rate,
-    source: process.env.RUB_PER_USDT ? 'Render Environment' : 'CoinGecko',
+    source: 'Фиксированный курс (82.44 RUB за USDT), можно переопределить через Render Environment',
     updatedAt: new Date(usdtRubCache.updatedAt).toISOString()
   });
 }));
