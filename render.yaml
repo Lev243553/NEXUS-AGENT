@@ -21,9 +21,11 @@ services:
         value: gemini-3.1-flash-lite
       - key: GROSH_API_TOKEN
         sync: false
+      - key: RUB_PER_USD
+        sync: false
       - key: PUBLIC_URL
         sync: false
-      - key: GO_PRICE_USD
+      - key: GO_PRICE_RUB
         sync: false
-      - key: MAX_PRICE_USD
+      - key: MAX_PRICE_RUB
         sync: false

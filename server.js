@@ -16,6 +16,7 @@ const CLODEX_BASE_URL = (process.env.CLODEX_BASE_URL || "https://clodex.xyz/v1")
 const CLODEX_MODEL = process.env.CLODEX_MODEL || "gemini-3.1-flash-lite";
 const GROSH_API_TOKEN = process.env.GROSH_API_TOKEN;
 const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/+$/, "");
+const RUB_PER_USD = Number(process.env.RUB_PER_USD || 0);
 
 if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
 if (!SESSION_SECRET || SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
@@ -86,6 +87,7 @@ async function initDb() {
       user_id TEXT NOT NULL REFERENCES nexus_users(id),
       plan TEXT NOT NULL,
       amount_usd NUMERIC NOT NULL,
+      amount_rub NUMERIC NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'open',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       paid_at TIMESTAMPTZ
@@ -103,6 +105,7 @@ async function initDb() {
       files JSONB NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS amount_rub NUMERIC NOT NULL DEFAULT 0;
   `);
 }
 
@@ -152,19 +155,25 @@ app.get("/api/billing/me", async (req, res) => {
 });
 
 /*
-  Grosh documentation currently describes one-time POST /api/payments.
-  It accepts `amount` in USD, not amountRub, and does not document recurring subscriptions.
-  Set GO_PRICE_USD and MAX_PRICE_USD after deciding the exact USD price.
+  Grosh's published API accepts `amount` in USD. We keep customer-facing
+  plan prices in RUB, then convert using the explicitly configured
+  RUB_PER_USD rate. This is not a native fixed-RUB charge; verify the
+  provider's displayed/settled RUB amount before enabling live sales.
 */
 app.post("/api/billing/checkout", async (req, res) => {
   try {
     if (!GROSH_API_TOKEN) return res.status(503).json({ error: "На Render не задан GROSH_API_TOKEN" });
     const plan = String(req.body?.plan || "").toLowerCase();
     if (!["go", "max"].includes(plan)) return res.status(400).json({ error: "Неизвестный тариф." });
-    const amount = Number(process.env[`${plan.toUpperCase()}_PRICE_USD`]);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(503).json({ error: `Укажи ${plan.toUpperCase()}_PRICE_USD в USD в настройках Render. Grosh API принимает сумму в долларах.` });
+    const amountRub = Number(process.env[`${plan.toUpperCase()}_PRICE_RUB`]);
+    if (!Number.isSafeInteger(amountRub) || amountRub <= 0) {
+      return res.status(503).json({ error: `Укажи ${plan.toUpperCase()}_PRICE_RUB в рублях в настройках Render.` });
     }
+    if (!Number.isFinite(RUB_PER_USD) || RUB_PER_USD <= 0) {
+      return res.status(503).json({ error: "Укажи RUB_PER_USD: количество рублей за 1 USD. Grosh принимает сумму в USD." });
+    }
+    const amount = Math.round((amountRub / RUB_PER_USD) * 100) / 100;
+    if (amount <= 0) return res.status(400).json({ error: "После конвертации сумма платежа слишком мала." });
     if (!PUBLIC_URL) return res.status(503).json({ error: "На Render не задан PUBLIC_URL" });
 
     const payload = `${req.userId}:${plan}:${crypto.randomUUID()}`;
@@ -186,8 +195,8 @@ app.post("/api/billing/checkout", async (req, res) => {
     }
     if (!payment.paymentId || !payment.url) return res.status(502).json({ error: "Grosh не вернул paymentId/url." });
     await pool.query(
-      "INSERT INTO nexus_payments(payment_id,user_id,plan,amount_usd,status) VALUES($1,$2,$3,$4,'open')",
-      [payment.paymentId, req.userId, plan, amount]
+      "INSERT INTO nexus_payments(payment_id,user_id,plan,amount_usd,amount_rub,status) VALUES($1,$2,$3,$4,$5,'open')",
+      [payment.paymentId, req.userId, plan, amount, amountRub]
     );
     res.json({ url: payment.websiteUrl || payment.url, paymentId: payment.paymentId });
   } catch (e) {
