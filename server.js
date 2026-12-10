@@ -408,7 +408,9 @@ async function generateProject(prompt, allowedAgents) {
       plan = result.plan;
       summary = result.summary || summary;
     } else {
-      if (result.files) files = { ...files, ...normalizeFiles(result.files) };
+      if (result.files && Object.keys(result.files).length) {
+        files = { ...files, ...normalizeFiles(result.files) };
+      }
       summary = result.summary || summary;
     }
 
