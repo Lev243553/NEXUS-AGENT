@@ -1,359 +1,584 @@
-import express from "express";
-import helmet from "helmet";
-import rateLimit from "express-rate-limit";
-import pg from "pg";
-import crypto from "node:crypto";
+'use strict';
 
-const { Pool } = pg;
+/**
+ * NEXUS AI STUDIO backend
+ * Node.js 20+
+ *
+ * Required Render environment:
+ *   DATABASE_URL
+ *   SESSION_SECRET (32+ chars)
+ *   CLODEX_API_KEY
+ *   GROSH_API_TOKEN
+ * Optional:
+ *   CLODEX_BASE_URL=https://clodex.xyz/v1
+ *   CLODEX_MODEL=gemini-3.1-flash-lite
+ *   PUBLIC_URL=https://your-service.onrender.com
+ *
+ * Dependencies: express, pg
+ */
+
+const express = require('express');
+const { Pool } = require('pg');
+const crypto = require('node:crypto');
+const path = require('node:path');
+
 const app = express();
-app.set("trust proxy", 1);
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 
 const PORT = Number(process.env.PORT || 3000);
 const DATABASE_URL = process.env.DATABASE_URL;
-const SESSION_SECRET = process.env.SESSION_SECRET;
+const SESSION_SECRET = process.env.SESSION_SECRET || '';
 const CLODEX_API_KEY = process.env.CLODEX_API_KEY;
-const CLODEX_BASE_URL = (process.env.CLODEX_BASE_URL || "https://clodex.xyz/v1").replace(/\/+$/, "");
-const CLODEX_MODEL = process.env.CLODEX_MODEL || "gemini-3.1-flash-lite";
+const CLODEX_BASE_URL = (process.env.CLODEX_BASE_URL || 'https://clodex.xyz/v1').replace(/\/+$/, '');
+const DEFAULT_MODEL = process.env.CLODEX_MODEL || 'gemini-3.1-flash-lite';
 const GROSH_API_TOKEN = process.env.GROSH_API_TOKEN;
-const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/+$/, "");
-const RUB_PER_USD = Number(process.env.RUB_PER_USD || 0);
+const GROSH_API_URL = 'https://pay.grosh.me/api';
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 
-if (!DATABASE_URL) throw new Error("DATABASE_URL is required");
-if (!SESSION_SECRET || SESSION_SECRET.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
+if (!DATABASE_URL) throw new Error('DATABASE_URL is required');
+if (SESSION_SECRET.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters');
+if (!CLODEX_API_KEY) throw new Error('CLODEX_API_KEY is required');
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
-  ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: false } : undefined
+  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : undefined,
+  max: 8,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
 });
 
 const PLANS = {
-  start: { price: 0, daily: 2, agents: 3, days: 0 },
-  go: { price: 399, daily: 5, agents: 6, days: 30 },
-  max: { price: 899, daily: 10, agents: 8, days: 30 }
+  start: { name: 'START', daily: 2, agents: 3, priceRub: 0 },
+  go:    { name: 'GO', daily: 5, agents: 6, priceRub: 399 },
+  max:   { name: 'MAX', daily: 10, agents: 8, priceRub: 899 }
 };
 
 const AGENTS = [
-  { id: "director", title: "DIRECTOR", instruction: "Разбери запрос на этапы, составь план и критерии готовности. Не пиши итоговый код." },
-  { id: "programmer", title: "PROGRAMMER", instruction: "Создай полный рабочий проект. Верни строго JSON-объект с полями name и files, где files содержит index.html, style.css и script.js. Не используй markdown вокруг JSON." },
-  { id: "designer", title: "DESIGNER", instruction: "Определи визуальную систему, UX, адаптивность, доступность и микроанимации. Дай конкретные требования." },
-  { id: "engineer", title: "ENGINEER", instruction: "Продумай структуру проекта, архитектуру клиентского кода, обработку ошибок и совместимость." },
-  { id: "tester", title: "TESTER", instruction: "Проведи статический анализ требований и будущего кода, перечисли проверки и потенциальные ошибки." },
-  { id: "security", title: "SECURITY AUDITOR", instruction: "Проверь требования на XSS, утечки секретов, небезопасные внешние зависимости и обработку пользовательского ввода." },
-  { id: "performance", title: "PERFORMANCE ENGINEER", instruction: "Определи способы ускорить загрузку, уменьшить DOM и сетевые запросы, оптимизировать ресурсы." },
-  { id: "analyst", title: "PRODUCT ANALYST", instruction: "Проверь полноту продукта, пользовательские сценарии, ясность интерфейса и соответствие исходному запросу." }
+  { id: 'director', name: 'DIRECTOR', role: 'Руководитель проекта', task: 'Проанализируй запрос, уточни структуру продукта и составь технический план.' },
+  { id: 'programmer', name: 'PROGRAMMER', role: 'Разработчик', task: 'Создай полноценную реализацию продукта. Подготовь HTML, CSS, JavaScript и необходимые файлы.' },
+  { id: 'designer', name: 'DESIGNER', role: 'UI/UX-дизайнер', task: 'Спроектируй визуальную систему, адаптивность, доступность и пользовательские сценарии.' },
+  { id: 'engineer', name: 'ENGINEER', role: 'Системный инженер', task: 'Проверь архитектуру, структуру файлов, API, интеграции и обработку ошибок.' },
+  { id: 'tester', name: 'TESTER', role: 'QA-инженер', task: 'Проведи ревью, найди логические ошибки, неполные функции и проблемы адаптивности.' },
+  { id: 'security', name: 'SECURITY AUDITOR', role: 'Аудитор безопасности', task: 'Проверь XSS, утечки секретов, небезопасные запросы и обработку пользовательских данных.' },
+  { id: 'performance', name: 'PERFORMANCE ENGINEER', role: 'Инженер производительности', task: 'Оптимизируй производительность, размер кода, загрузку и отзывчивость интерфейса.' },
+  { id: 'analyst', name: 'PRODUCT ANALYST', role: 'Продуктовый аналитик', task: 'Проверь соответствие результата исходной задаче и предложи конкретные улучшения.' }
 ];
 
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({ limit: "1mb" }));
-app.use(express.static("public", { extensions: ["html"] }));
-app.use(rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: "draft-7", legacyHeaders: false }));
+let usdtRubCache = { rate: null, updatedAt: 0 };
+
+async function getUsdtRubRate() {
+  const cacheTtlMs = 60_000;
+  if (usdtRubCache.rate && Date.now() - usdtRubCache.updatedAt < cacheTtlMs) {
+    return usdtRubCache.rate;
+  }
+
+  const response = await fetch(
+    'https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=rub',
+    { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) }
+  );
+
+  if (!response.ok) {
+    if (usdtRubCache.rate && Date.now() - usdtRubCache.updatedAt < 15 * 60_000) {
+      return usdtRubCache.rate;
+    }
+    throw new Error(`Курс USDT/RUB недоступен (HTTP ${response.status})`);
+  }
+
+  const body = await response.json();
+  const rate = Number(body && body.tether && body.tether.rub);
+  if (!Number.isFinite(rate) || rate <= 0) throw new Error('API вернул некорректный курс USDT/RUB');
+
+  usdtRubCache = { rate, updatedAt: Date.now() };
+  return rate;
+}
+
+function rubToUsdt(rubles, rate) {
+  return Number((rubles / rate).toFixed(2));
+}
 
 function sign(value) {
-  return crypto.createHmac("sha256", SESSION_SECRET).update(value).digest("hex");
+  return crypto.createHmac('sha256', SESSION_SECRET).update(value).digest('hex');
 }
+
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a));
+  const right = Buffer.from(String(b));
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
 function getOrCreateUser(req, res) {
-  const raw = req.headers.cookie || "";
-  const match = raw.match(/(?:^|;\s*)nexus_uid=([a-f0-9-]+)\.([a-f0-9]+)/);
-  if (match && sign(match[1]) === match[2]) return match[1];
+  const raw = req.cookies && req.cookies.nexus_sid;
+  if (raw) {
+    const split = raw.lastIndexOf('.');
+    if (split > 0) {
+      const id = raw.slice(0, split);
+      const signature = raw.slice(split + 1);
+      if (/^[0-9a-f-]{36}$/i.test(id) && safeEqual(signature, sign(id))) return id;
+    }
+  }
+
   const id = crypto.randomUUID();
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  res.append("Set-Cookie", `nexus_uid=${id}.${sign(id)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`);
+  const token = `${id}.${sign(id)}`;
+  res.append('Set-Cookie',
+    `nexus_sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=31536000`
+  );
   return id;
 }
-app.use(async (req, res, next) => {
-  try {
-    req.userId = getOrCreateUser(req, res);
-    await pool.query(
-      `INSERT INTO nexus_users(id, plan, plan_expires_at) VALUES($1,'start',NULL)
-       ON CONFLICT(id) DO NOTHING`, [req.userId]
-    );
-    next();
-  } catch (e) {
-    console.error("session/db error:", e.message);
-    res.status(503).json({ error: "База данных временно недоступна." });
+
+// Minimal cookie parser; no extra dependency required.
+app.use((req, _res, next) => {
+  req.cookies = {};
+  const header = req.headers.cookie || '';
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0) {
+      const key = part.slice(0, index).trim();
+      const value = part.slice(index + 1).trim();
+      try { req.cookies[key] = decodeURIComponent(value); } catch { /* ignore malformed cookie */ }
+    }
   }
+  next();
 });
 
-async function initDb() {
+// Keep webhook body raw if a future verified Grosh webhook integration is added.
+// No webhook is allowed to activate paid plans in this version.
+app.use(express.json({ limit: '1mb' }));
+app.use((req, res, next) => {
+  req.userId = getOrCreateUser(req, res);
+  next();
+});
+
+const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+async function initializeDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS nexus_users (
-      id TEXT PRIMARY KEY,
-      plan TEXT NOT NULL DEFAULT 'start',
+      id UUID PRIMARY KEY,
+      plan TEXT NOT NULL DEFAULT 'start' CHECK (plan IN ('start','go','max')),
       plan_expires_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE TABLE IF NOT EXISTS nexus_payments (
-      payment_id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES nexus_users(id),
-      plan TEXT NOT NULL,
-      amount_usd NUMERIC NOT NULL,
-      amount_rub NUMERIC NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'open',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      paid_at TIMESTAMPTZ
-    );
+
     CREATE TABLE IF NOT EXISTS nexus_usage (
-      user_id TEXT NOT NULL REFERENCES nexus_users(id),
-      usage_date DATE NOT NULL,
-      used INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY(user_id, usage_date)
+      user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
+      usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      request_count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, usage_date)
     );
+
     CREATE TABLE IF NOT EXISTS nexus_projects (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES nexus_users(id),
+      id UUID PRIMARY KEY,
+      user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
-      files JSONB NOT NULL,
+      files JSONB NOT NULL DEFAULT '{}'::jsonb,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS amount_rub NUMERIC NOT NULL DEFAULT 0;
+
+    CREATE TABLE IF NOT EXISTS nexus_payments (
+      id UUID PRIMARY KEY,
+      user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
+      plan TEXT NOT NULL CHECK (plan IN ('go','max')),
+      amount_rub INTEGER NOT NULL,
+      amount_usdt NUMERIC(18,2),
+      usdt_rub_rate NUMERIC(18,6),
+      provider_payment_id TEXT,
+      payment_url TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
   `);
 }
 
-async function currentPlan(userId) {
-  const { rows } = await pool.query("SELECT plan, plan_expires_at FROM nexus_users WHERE id=$1", [userId]);
-  const user = rows[0];
-  if (!user) return "start";
-  if (user.plan !== "start" && (!user.plan_expires_at || new Date(user.plan_expires_at) <= new Date())) {
-    await pool.query("UPDATE nexus_users SET plan='start', plan_expires_at=NULL WHERE id=$1", [userId]);
-    return "start";
-  }
-  return user.plan;
+async function ensureUser(userId) {
+  await pool.query('INSERT INTO nexus_users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [userId]);
 }
 
-async function callClodex(messages, agentId) {
-  if (!CLODEX_API_KEY) throw new Error("На Render не задан CLODEX_API_KEY");
-  const model = process.env[`CLODEX_MODEL_${agentId.toUpperCase()}`] || CLODEX_MODEL;
+async function getUserPlan(userId) {
+  const result = await pool.query(
+    `SELECT plan, plan_expires_at FROM nexus_users WHERE id = $1`,
+    [userId]
+  );
+  if (!result.rowCount) return 'start';
+  const row = result.rows[0];
+  if (row.plan !== 'start' && row.plan_expires_at && new Date(row.plan_expires_at) <= new Date()) {
+    await pool.query(`UPDATE nexus_users SET plan='start', plan_expires_at=NULL WHERE id=$1`, [userId]);
+    return 'start';
+  }
+  return PLANS[row.plan] ? row.plan : 'start';
+}
+
+async function callClodex(messages, options = {}) {
+  const model = options.model || DEFAULT_MODEL;
   const response = await fetch(`${CLODEX_BASE_URL}/chat/completions`, {
-    method: "POST",
+    method: 'POST',
     headers: {
-      "Authorization": `Bearer ${CLODEX_API_KEY}`,
-      "Content-Type": "application/json"
+      authorization: `Bearer ${CLODEX_API_KEY}`,
+      'content-type': 'application/json',
+      accept: 'application/json'
     },
-    body: JSON.stringify({ model, messages, temperature: 0.35 })
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: options.temperature ?? 0.35,
+      max_tokens: options.max_tokens ?? 7000
+    }),
+    signal: AbortSignal.timeout(120_000)
   });
+
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || data.message || `CLODEx HTTP ${response.status}`);
+  if (!response.ok) {
+    const message = data.error?.message || data.message || `CLODEx вернул HTTP ${response.status}`;
+    throw new Error(message);
+  }
   const content = data.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || !content.trim()) throw new Error(`Пустой ответ агента ${agentId}`);
-  return content;
+  if (typeof content !== 'string' || !content.trim()) throw new Error('CLODEx вернул пустой ответ');
+  return content.trim();
 }
 
 function extractJson(text) {
-  const cleaned = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("PROGRAMMER не вернул JSON с файлами");
-  return JSON.parse(cleaned.slice(start, end + 1));
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  try { return JSON.parse(cleaned); } catch { /* try extracting JSON object */ }
+  const first = cleaned.indexOf('{');
+  const last = cleaned.lastIndexOf('}');
+  if (first >= 0 && last > first) {
+    try { return JSON.parse(cleaned.slice(first, last + 1)); } catch { /* handled below */ }
+  }
+  throw new Error('Агенты не вернули корректный JSON проекта. Повторите запрос.');
 }
 
-app.get("/api/health", (_req, res) => res.json({ ok: true, service: "NEXUS AI Studio", time: new Date().toISOString() }));
+function normalizeFiles(files) {
+  if (!files || typeof files !== 'object' || Array.isArray(files)) {
+    throw new Error('В ответе проекта отсутствует объект files');
+  }
+  const output = {};
+  for (const [filename, content] of Object.entries(files)) {
+    if (typeof filename !== 'string' || typeof content !== 'string') continue;
+    const cleanName = filename.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!cleanName || cleanName.includes('..') || cleanName.length > 180) continue;
+    output[cleanName] = content.slice(0, 500_000);
+  }
+  if (!Object.keys(output).length) throw new Error('Проект не содержит файлов');
+  return output;
+}
 
-app.get("/api/billing/me", async (req, res) => {
-  const plan = await currentPlan(req.userId);
-  const { rows } = await pool.query("SELECT plan_expires_at FROM nexus_users WHERE id=$1", [req.userId]);
-  res.json({ plan, expiresAt: rows[0]?.plan_expires_at || null, plans: PLANS });
-});
+async function runAgent(agent, prompt, context, previous) {
+  const system = [
+    `Ты агент ${agent.name} (${agent.role}) в NEXUS AI STUDIO.`,
+    agent.task,
+    'Работай над одним общим веб-проектом. Не выдумывай выполненные тесты.',
+    'Если создаёшь или изменяешь файлы, возвращай полный текст каждого изменённого файла.',
+    'Сохраняй полезные решения предыдущих агентов и не удаляй работающую функциональность без причины.',
+    'Для кода используй обычные файлы проекта. Не вставляй markdown-ограждения вокруг содержимого файлов.'
+  ].join('\n');
 
-/*
-  Grosh's published API accepts `amount` in USD. We keep customer-facing
-  plan prices in RUB, then convert using the explicitly configured
-  RUB_PER_USD rate. This is not a native fixed-RUB charge; verify the
-  provider's displayed/settled RUB amount before enabling live sales.
-*/
-app.post("/api/billing/checkout", async (req, res) => {
-  try {
-    if (!GROSH_API_TOKEN) return res.status(503).json({ error: "На Render не задан GROSH_API_TOKEN" });
-    const plan = String(req.body?.plan || "").toLowerCase();
-    if (!["go", "max"].includes(plan)) return res.status(400).json({ error: "Неизвестный тариф." });
-    const amountRub = Number(process.env[`${plan.toUpperCase()}_PRICE_RUB`]);
-    if (!Number.isSafeInteger(amountRub) || amountRub <= 0) {
-      return res.status(503).json({ error: `Укажи ${plan.toUpperCase()}_PRICE_RUB в рублях в настройках Render.` });
-    }
-    if (!Number.isFinite(RUB_PER_USD) || RUB_PER_USD <= 0) {
-      return res.status(503).json({ error: "Укажи RUB_PER_USD: количество рублей за 1 USD. Grosh принимает сумму в USD." });
-    }
-    const amount = Math.round((amountRub / RUB_PER_USD) * 100) / 100;
-    if (amount <= 0) return res.status(400).json({ error: "После конвертации сумма платежа слишком мала." });
-    if (!PUBLIC_URL) return res.status(503).json({ error: "На Render не задан PUBLIC_URL" });
+  const user = [
+    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}`,
+    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n${context}`,
+    previous ? `РЕЗУЛЬТАТ ПРЕДЫДУЩЕГО АГЕНТА:\n${previous}` : '',
+    'Верни JSON строго такого вида: {"summary":"краткий итог","files":{"index.html":"...","style.css":"...","script.js":"..."}}.',
+    'Если файл не нужен, не включай его. Не используй комментарии вне JSON.'
+  ].filter(Boolean).join('\n\n');
 
-    const payload = `${req.userId}:${plan}:${crypto.randomUUID()}`;
-    const groshResponse = await fetch("https://pay.grosh.me/api/payments", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${GROSH_API_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount,
-        label: `NEXUS AI Studio ${plan.toUpperCase()} · 30 дней`,
-        payload,
-        webhook: `${PUBLIC_URL}/api/webhooks/grosh`,
-        success_url: `${PUBLIC_URL}/?payment=return`
-      })
-    });
-    const payment = await groshResponse.json().catch(() => ({}));
-    if (!groshResponse.ok) {
-      console.error("Grosh create payment error:", groshResponse.status, payment);
-      return res.status(502).json({ error: payment.message || payment.error || `Grosh вернул HTTP ${groshResponse.status}` });
-    }
-    if (!payment.paymentId || !payment.url) return res.status(502).json({ error: "Grosh не вернул paymentId/url." });
-    await pool.query(
-      "INSERT INTO nexus_payments(payment_id,user_id,plan,amount_usd,amount_rub,status) VALUES($1,$2,$3,$4,$5,'open')",
-      [payment.paymentId, req.userId, plan, amount, amountRub]
+  const raw = await callClodex([
+    { role: 'system', content: system },
+    { role: 'user', content: user }
+  ], { max_tokens: 7000 });
+
+  return extractJson(raw);
+}
+
+async function generateProject(prompt, allowedAgents) {
+  let files = {};
+  let summary = '';
+  let previous = '';
+
+  for (const agent of allowedAgents) {
+    const result = await runAgent(
+      agent,
+      prompt,
+      'Стек: статический адаптивный frontend HTML/CSS/JavaScript. Серверные API добавляй только если они прямо нужны запросу.',
+      previous
     );
-    res.json({ url: payment.websiteUrl || payment.url, paymentId: payment.paymentId });
-  } catch (e) {
-    console.error("checkout error:", e);
-    res.status(500).json({ error: "Не удалось создать платёж." });
+    if (result.files) files = { ...files, ...normalizeFiles(result.files) };
+    summary = result.summary || summary;
+    previous = JSON.stringify({
+      summary,
+      files: Object.fromEntries(Object.entries(files).map(([name, value]) => [name, value.slice(0, 12000)]))
+    }).slice(0, 30000);
   }
-});
 
-app.post("/api/webhooks/grosh", async (req, res) => {
-  try {
-    const { paymentId, status } = req.body || {};
-    if (!paymentId || status !== "paid") return res.status(200).json({ received: true, ignored: true });
-
-    // Never trust the webhook body alone: confirm status with Grosh API.
-    const check = await fetch(`https://pay.grosh.me/api/payments/${encodeURIComponent(paymentId)}`);
-    const verified = await check.json().catch(() => ({}));
-    if (!check.ok || verified.status !== "paid") return res.status(400).json({ error: "Платёж не подтверждён Grosh." });
-
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const { rows } = await client.query(
-        "SELECT * FROM nexus_payments WHERE payment_id=$1 FOR UPDATE", [paymentId]
-      );
-      const payment = rows[0];
-      if (!payment) {
-        await client.query("ROLLBACK");
-        return res.status(404).json({ error: "Платёж не найден." });
-      }
-      if (Number(verified.targetUsd) !== Number(payment.amount_usd)) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Сумма подтверждённого платежа не совпадает с записью." });
-      }
-      if (payment.status !== "paid") {
-        await client.query(
-          "UPDATE nexus_payments SET status='paid', paid_at=NOW() WHERE payment_id=$1", [paymentId]
-        );
-        await client.query(
-          `UPDATE nexus_users SET plan=$2, plan_expires_at=NOW()+INTERVAL '30 days' WHERE id=$1`,
-          [payment.user_id, payment.plan]
-        );
-      }
-      await client.query("COMMIT");
-      res.status(200).json({ received: true });
-    } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
-    }
-  } catch (e) {
-    console.error("Grosh webhook error:", e);
-    res.status(500).json({ error: "Webhook processing failed." });
+  if (!files['index.html']) {
+    throw new Error('Команда не создала index.html. Уточните запрос и попробуйте ещё раз.');
   }
-});
 
-app.post("/api/studio/run", async (req, res) => {
+  return { summary, files };
+}
+
+async function reserveDailyRequest(userId, plan) {
+  const client = await pool.connect();
   try {
-    const plan = await currentPlan(req.userId);
-    const config = PLANS[plan];
-    const prompt = String(req.body?.prompt || "").trim();
-    if (!prompt) return res.status(400).json({ error: "Пустое описание проекта." });
-    if (prompt.length > 12000) return res.status(413).json({ error: "Описание слишком длинное." });
+    await client.query('BEGIN');
+    await client.query('INSERT INTO nexus_users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [userId]);
 
-    const today = new Date().toISOString().slice(0, 10);
-    const client = await pool.connect();
-    let used;
-    try {
-      await client.query("BEGIN");
-      const { rows } = await client.query(
-        `INSERT INTO nexus_usage(user_id,usage_date,used) VALUES($1,$2,0)
-         ON CONFLICT(user_id,usage_date) DO UPDATE SET used=nexus_usage.used
-         RETURNING used`, [req.userId, today]
-      );
-      used = Number(rows[0].used);
-      if (used >= config.daily) {
-        await client.query("ROLLBACK");
-        return res.status(429).json({ error: `Лимит ${config.daily} запросов в день исчерпан.` });
-      }
-      await client.query("UPDATE nexus_usage SET used=used+1 WHERE user_id=$1 AND usage_date=$2", [req.userId, today]);
-      await client.query("COMMIT");
-    } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
-    }
-
-    const enabled = AGENTS.slice(0, config.agents);
-    const logs = [];
-    let context = "";
-    let finalProject = null;
-
-    for (const agent of enabled) {
-      const isProgrammer = agent.id === "programmer";
-      const messages = [
-        { role: "system", content: `Ты агент ${agent.title} команды NEXUS AI Studio. ${agent.instruction}
-Отвечай на русском. Работай только в рамках запроса пользователя. Не выдумывай выполненные тесты.` },
-        { role: "user", content: `ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}\n\nКОНТЕКСТ ПРЕДЫДУЩИХ АГЕНТОВ:\n${context.slice(-18000)}\n\n${isProgrammer ? "Верни JSON: {\"name\":\"Название\",\"files\":{\"index.html\":\"...\",\"style.css\":\"...\",\"script.js\":\"...\"}}. Все три файла должны быть полноценными. Экранируй переносы строк корректно." : "Дай конкретный краткий рабочий результат для следующего агента."}` }
-      ];
-      const output = await callClodex(messages, agent.id);
-      logs.push({ agent: agent.id, name: agent.title, status: "completed", output: output.slice(0, 5000) });
-      context += `\n\n[${agent.title}]\n${output}`;
-      if (isProgrammer) finalProject = extractJson(output);
-    }
-
-    if (!finalProject?.files || typeof finalProject.files !== "object") {
-      return res.status(502).json({ error: "Команда не вернула файлы проекта.", logs });
-    }
-    const files = {};
-    for (const key of ["index.html", "style.css", "script.js"]) {
-      if (typeof finalProject.files[key] === "string") files[key] = finalProject.files[key];
-    }
-    if (!files["index.html"]) return res.status(502).json({ error: "В результате отсутствует index.html.", logs });
-    const id = crypto.randomUUID();
-    const name = String(finalProject.name || prompt.slice(0, 60)).slice(0, 100);
-    await pool.query(
-      "INSERT INTO nexus_projects(id,user_id,name,files) VALUES($1,$2,$3,$4::jsonb)",
-      [id, req.userId, name, JSON.stringify(files)]
+    const planResult = await client.query(
+      `SELECT plan, plan_expires_at FROM nexus_users WHERE id=$1 FOR UPDATE`,
+      [userId]
     );
-    res.json({ ok: true, project: { id, name, files }, logs });
-  } catch (e) {
-    console.error("studio run error:", e);
-    res.status(500).json({ error: e.message || "Ошибка генерации проекта." });
-  }
-});
+    let currentPlan = planResult.rows[0]?.plan || 'start';
+    const expires = planResult.rows[0]?.plan_expires_at;
+    if (currentPlan !== 'start' && expires && new Date(expires) <= new Date()) {
+      currentPlan = 'start';
+      await client.query(`UPDATE nexus_users SET plan='start', plan_expires_at=NULL WHERE id=$1`, [userId]);
+    }
 
-app.get("/api/projects", async (req, res) => {
-  const { rows } = await pool.query(
-    "SELECT id,name,files,created_at FROM nexus_projects WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50",
+    const config = PLANS[currentPlan] || PLANS.start;
+    const usage = await client.query(
+      `INSERT INTO nexus_usage (user_id, usage_date, request_count)
+       VALUES ($1, CURRENT_DATE, 0)
+       ON CONFLICT (user_id, usage_date) DO UPDATE SET request_count=nexus_usage.request_count
+       RETURNING request_count`,
+      [userId]
+    );
+
+    if (usage.rows[0].request_count >= config.daily) {
+      await client.query('ROLLBACK');
+      return { ok: false, plan: currentPlan, used: usage.rows[0].request_count, limit: config.daily };
+    }
+
+    const updated = await client.query(
+      `UPDATE nexus_usage SET request_count=request_count+1
+       WHERE user_id=$1 AND usage_date=CURRENT_DATE
+       RETURNING request_count`,
+      [userId]
+    );
+    await client.query('COMMIT');
+    return { ok: true, plan: currentPlan, used: updated.rows[0].request_count, limit: config.daily };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+app.get('/health', asyncRoute(async (_req, res) => {
+  await pool.query('SELECT 1');
+  res.json({ ok: true, service: 'NEXUS AI STUDIO', timestamp: new Date().toISOString() });
+}));
+
+app.get('/api/billing/me', asyncRoute(async (req, res) => {
+  await ensureUser(req.userId);
+  const plan = await getUserPlan(req.userId);
+  const usage = await pool.query(
+    `SELECT request_count FROM nexus_usage WHERE user_id=$1 AND usage_date=CURRENT_DATE`,
     [req.userId]
   );
-  res.json({ projects: rows.map(p => ({ id: p.id, name: p.name, files: p.files, createdAt: p.created_at })) });
-});
+  res.json({
+    plan,
+    used: usage.rows[0]?.request_count || 0,
+    dailyLimit: PLANS[plan].daily,
+    agents: PLANS[plan].agents
+  });
+}));
 
-app.get("/api/projects/:id", async (req, res) => {
-  const { rows } = await pool.query(
-    "SELECT id,name,files,created_at FROM nexus_projects WHERE id=$1 AND user_id=$2",
+app.get('/api/billing/rate', asyncRoute(async (_req, res) => {
+  const rate = await getUsdtRubRate();
+  res.json({
+    base: 'USDT',
+    quote: 'RUB',
+    rate,
+    source: 'CoinGecko',
+    updatedAt: new Date(usdtRubCache.updatedAt).toISOString()
+  });
+}));
+
+app.post('/api/billing/checkout', asyncRoute(async (req, res) => {
+  if (!GROSH_API_TOKEN) return res.status(503).json({ error: 'Оплата пока не настроена: отсутствует GROSH_API_TOKEN.' });
+
+  const plan = String(req.body?.plan || '').toLowerCase();
+  if (!['go', 'max'].includes(plan)) return res.status(400).json({ error: 'Неизвестный тариф.' });
+
+  await ensureUser(req.userId);
+  const currentPlan = await getUserPlan(req.userId);
+  if (currentPlan === plan) return res.status(409).json({ error: 'Этот тариф уже активен.' });
+
+  const amountRub = PLANS[plan].priceRub;
+  const rate = await getUsdtRubRate();
+  const amountUsdt = rubToUsdt(amountRub, rate);
+  const paymentId = crypto.randomUUID();
+
+  // Grosh's documented payment endpoint expects amount in USD. USDT is used
+  // here as a USD-pegged conversion reference: RUB price / live USDT-RUB rate.
+  // This is not a RUB-denominated charge; exchange/provider fees may apply.
+  const payload = {
+    amount: amountUsdt,
+    description: `NEXUS AI STUDIO ${PLANS[plan].name} на 30 дней`,
+    payload: paymentId,
+    success_url: PUBLIC_URL ? `${PUBLIC_URL}/?payment=pending` : undefined
+  };
+
+  const response = await fetch(`${GROSH_API_URL}/payments`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${GROSH_API_TOKEN}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'idempotency-key': paymentId
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20000)
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    console.error('Grosh checkout error:', response.status, JSON.stringify(data).slice(0, 1500));
+    return res.status(502).json({ error: data.error || data.message || `Grosh отклонил платёж (HTTP ${response.status}).` });
+  }
+
+  const paymentUrl = data.url || data.paymentUrl || data.payment_url || data.checkout_url;
+  const providerId = data.id || data.paymentId || data.payment_id || null;
+  if (!paymentUrl) {
+    console.error('Unexpected Grosh response:', JSON.stringify(data).slice(0, 1500));
+    return res.status(502).json({ error: 'Grosh не вернул ссылку оплаты. Проверьте формат ответа API.' });
+  }
+
+  await pool.query(
+    `INSERT INTO nexus_payments
+       (id,user_id,plan,amount_rub,amount_usdt,usdt_rub_rate,provider_payment_id,payment_url,status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending')`,
+    [paymentId, req.userId, plan, amountRub, amountUsdt, rate, providerId, paymentUrl]
+  );
+
+  res.json({
+    url: paymentUrl,
+    paymentId,
+    amountRub,
+    estimatedUsdt: amountUsdt,
+    usdtRubRate: rate,
+    note: 'Сумма отправлена в USD-эквиваленте по курсу USDT/RUB. Тариф не активируется до подтверждения платежа сервером.'
+  });
+}));
+
+app.post('/api/studio/run', asyncRoute(async (req, res) => {
+  const prompt = String(req.body?.prompt || '').trim();
+  if (!prompt) return res.status(400).json({ error: 'Опишите проект перед запуском.' });
+  if (prompt.length > 12000) return res.status(413).json({ error: 'Запрос слишком длинный (максимум 12 000 символов).' });
+
+  await ensureUser(req.userId);
+  const plan = await getUserPlan(req.userId);
+  const config = PLANS[plan];
+  const reservation = await reserveDailyRequest(req.userId, plan);
+
+  if (!reservation.ok) {
+    return res.status(429).json({
+      error: `Дневной лимит тарифа ${PLANS[reservation.plan].name} исчерпан.`,
+      used: reservation.used,
+      limit: reservation.limit,
+      plan: reservation.plan
+    });
+  }
+
+  const requested = Array.isArray(req.body?.agents) ? req.body.agents : [];
+  const allowedIds = new Set(AGENTS.slice(0, config.agents).map(agent => agent.id));
+  const selectedIds = requested.filter(id => allowedIds.has(id));
+  const selectedAgents = selectedIds.length
+    ? AGENTS.filter(agent => selectedIds.includes(agent.id))
+    : AGENTS.slice(0, config.agents);
+
+  if (selectedAgents.length > config.agents) {
+    return res.status(403).json({ error: 'Тариф не разрешает такое количество агентов.' });
+  }
+
+  try {
+    const generated = await generateProject(prompt, selectedAgents);
+    const projectId = crypto.randomUUID();
+    const name = prompt.replace(/\s+/g, ' ').slice(0, 70) || 'Новый проект';
+
+    await pool.query(
+      `INSERT INTO nexus_projects (id,user_id,name,files)
+       VALUES ($1,$2,$3,$4::jsonb)`,
+      [projectId, req.userId, name, JSON.stringify(generated.files)]
+    );
+
+    res.json({
+      ok: true,
+      project: {
+        id: projectId,
+        name,
+        summary: generated.summary,
+        files: generated.files,
+        filesCount: Object.keys(generated.files).length
+      },
+      usage: { used: reservation.used, limit: reservation.limit },
+      agents: selectedAgents.map(agent => agent.id)
+    });
+  } catch (error) {
+    // Refund the reserved quota if generation failed.
+    await pool.query(
+      `UPDATE nexus_usage SET request_count=GREATEST(request_count-1,0)
+       WHERE user_id=$1 AND usage_date=CURRENT_DATE`,
+      [req.userId]
+    );
+    throw error;
+  }
+}));
+
+app.get('/api/projects', asyncRoute(async (req, res) => {
+  await ensureUser(req.userId);
+  const result = await pool.query(
+    `SELECT id,name,files,created_at FROM nexus_projects
+     WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`,
+    [req.userId]
+  );
+  res.json({ projects: result.rows.map(row => ({
+    id: row.id,
+    name: row.name,
+    files: row.files,
+    createdAt: row.created_at
+  })) });
+}));
+
+app.get('/api/projects/:id', asyncRoute(async (req, res) => {
+  const result = await pool.query(
+    `SELECT id,name,files,created_at FROM nexus_projects WHERE id=$1 AND user_id=$2`,
     [req.params.id, req.userId]
   );
-  if (!rows[0]) return res.status(404).json({ error: "Проект не найден." });
-  res.json({ project: { id: rows[0].id, name: rows[0].name, files: rows[0].files, createdAt: rows[0].created_at } });
-});
+  if (!result.rowCount) return res.status(404).json({ error: 'Проект не найден.' });
+  const row = result.rows[0];
+  res.json({ project: { id: row.id, name: row.name, files: row.files, createdAt: row.created_at } });
+}));
 
-app.get("/api/billing/return", async (req, res) => {
-  res.json({ message: "Вернулись после оплаты. Статус тарифа обновится после подтверждения Grosh webhook.", plan: await currentPlan(req.userId) });
-});
+app.use(express.static(path.join(__dirname, 'public'), {
+  extensions: ['html'],
+  maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0
+}));
 
 app.use((req, res, next) => {
-  if (req.path.startsWith("/api/")) return res.status(404).json({ error: "API route not found" });
-  res.sendFile("index.html", { root: "public" }, err => err && next(err));
+  if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.use((err, _req, res, _next) => {
-  console.error(err);
-  res.status(500).json({ error: "Внутренняя ошибка сервера." });
+app.use((err, req, res, _next) => {
+  console.error(`[${new Date().toISOString()}] ${req.method} ${req.path}:`, err.message);
+  if (res.headersSent) return;
+  const status = err.name === 'AbortError' || err.name === 'TimeoutError' ? 504 : 500;
+  res.status(status).json({
+    error: status === 504 ? 'Внешний сервис не ответил вовремя. Попробуйте ещё раз.' : (err.message || 'Внутренняя ошибка сервера.')
+  });
 });
 
-await initDb();
-app.listen(PORT, "0.0.0.0", () => console.log(`NEXUS Render server listening on ${PORT}`));
+initializeDatabase()
+  .then(() => {
+    app.listen(PORT, () => console.log(`NEXUS AI STUDIO listening on ${PORT}`));
+  })
+  .catch(error => {
+    console.error('Database initialization failed:', error);
+    process.exit(1);
+  });
+
+process.on('SIGTERM', async () => {
+  console.log('SIGTERM received, closing database pool...');
+  await pool.end();
+  process.exit(0);
+});
