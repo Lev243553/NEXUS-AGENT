@@ -259,14 +259,39 @@ async function callClodex(messages, options = {}) {
 }
 
 function extractJson(text) {
-  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  try { return JSON.parse(cleaned); } catch { /* try extracting JSON object */ }
-  const first = cleaned.indexOf('{');
-  const last = cleaned.lastIndexOf('}');
-  if (first >= 0 && last > first) {
-    try { return JSON.parse(cleaned.slice(first, last + 1)); } catch { /* handled below */ }
+  const cleaned = String(text || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/^\s*```(?:json)?\s*/i, '')
+    .replace(/\s*```\s*$/, '')
+    .trim();
+
+  try { return JSON.parse(cleaned); } catch { /* search for a JSON object inside the response */ }
+
+  // Find balanced JSON objects without being confused by braces inside code strings.
+  for (let start = cleaned.indexOf('{'); start >= 0; start = cleaned.indexOf('{', start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}' && --depth === 0) {
+        try {
+          const parsed = JSON.parse(cleaned.slice(start, i + 1));
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch { /* try the next object */ }
+        break;
+      }
+    }
   }
-  throw new Error('Агенты не вернули корректный JSON проекта. Повторите запрос.');
+  throw new Error('Модель вернула некорректный или обрезанный JSON. Повторите запуск.');
 }
 
 function normalizeFiles(files) {
@@ -291,23 +316,46 @@ async function runAgent(agent, prompt, context, previous) {
     'Работай над одним общим веб-проектом. Не выдумывай выполненные тесты.',
     'Если создаёшь или изменяешь файлы, возвращай полный текст каждого изменённого файла.',
     'Сохраняй полезные решения предыдущих агентов и не удаляй работающую функциональность без причины.',
-    'Для кода используй обычные файлы проекта. Не вставляй markdown-ограждения вокруг содержимого файлов.'
-  ].join('\n');
+    'Твой ответ обязан быть одним корректным JSON-объектом. Никакого Markdown и текста до или после JSON.',
+    'Все значения JSON должны быть корректно экранированы. Код файлов передавай строками JSON.'
+  ].join('\\n');
 
   const user = [
-    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}`,
-    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n${context}`,
-    previous ? `РЕЗУЛЬТАТ ПРЕДЫДУЩЕГО АГЕНТА:\n${previous}` : '',
-    'Верни JSON строго такого вида: {"summary":"краткий итог","files":{"index.html":"...","style.css":"...","script.js":"..."}}.',
-    'Если файл не нужен, не включай его. Не используй комментарии вне JSON.'
-  ].filter(Boolean).join('\n\n');
+    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\\n${prompt}`,
+    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\\n${context}`,
+    previous ? `РЕЗУЛЬТАТ ПРЕДЫДУЩЕГО АГЕНТА:\\n${previous}` : '',
+    'Верни строго JSON: {"summary":"краткий итог","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JS"}}.',
+    'Не помещай тройные кавычки Markdown внутрь ответа. Если файл не нужен, не включай его.'
+  ].filter(Boolean).join('\\n\\n');
 
-  const raw = await callClodex([
+  const messages = [
     { role: 'system', content: system },
     { role: 'user', content: user }
-  ], { max_tokens: 7000 });
+  ];
+  const raw = await callClodex(messages, { max_tokens: 12000 });
 
-  return extractJson(raw);
+  try {
+    const parsed = extractJson(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Ответ не является JSON-объектом');
+    if (!parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) throw new Error('В JSON отсутствует объект files');
+    return parsed;
+  } catch (firstError) {
+    // One repair attempt handles occasional prose, broken escaping, or truncated formatting.
+    const repaired = await callClodex([
+      ...messages,
+      { role: 'assistant', content: raw.slice(0, 24000) },
+      { role: 'user', content: 'Исправь предыдущий ответ. Верни только один полностью корректный JSON-объект формата {"summary":"...","files":{"index.html":"...","style.css":"...","script.js":"..."}}. Сохрани весь код файлов. Никакого текста вне JSON.' }
+    ], { max_tokens: 12000 });
+    try {
+      const parsed = extractJson(repaired);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) {
+        throw new Error('Исправленный ответ не содержит объект files');
+      }
+      return parsed;
+    } catch {
+      throw new Error(`Агент ${agent.name} не смог вернуть корректный JSON даже после повторной попытки. Попробуйте сократить запрос.`);
+    }
+  }
 }
 
 async function generateProject(prompt, allowedAgents) {
