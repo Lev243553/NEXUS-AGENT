@@ -312,7 +312,7 @@ function normalizeFiles(files) {
 async function runAgent(agent, prompt, context, previous) {
   const isDirector = agent.id === 'director';
   const system = [
-    \`Ты агент \${agent.name} (\${agent.role}) в NEXUS AI STUDIO.\`,
+    `Ты агент ${agent.name} (${agent.role}) в NEXUS AI STUDIO.`,
     agent.task,
     isDirector
       ? 'Ты только руководишь проектом: анализируй запрос и составляй конкретный технический план. НЕ пиши код и НЕ создавай файлы.'
@@ -327,13 +327,13 @@ async function runAgent(agent, prompt, context, previous) {
     : '{"summary":"краткий итог работы","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JavaScript"}}';
 
   const user = [
-    \`ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n\${prompt}\`,
-    \`ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n\${context}\`,
-    previous ? \`ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\n\${previous}\` : '',
+    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}`,
+    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n${context}`,
+    previous ? `ПРЕДЫДУЩИЙ КОНТЕКСТ КОМАНДЫ:\n${previous}` : '',
     isDirector
       ? 'Составь последовательный план: цель, структура страниц и файлов, функции, дизайн, логика, проверки. Не возвращай код. Поле files оставь пустым объектом.'
       : 'Реализуй свою часть проекта. Возвращай полный текст каждого созданного или изменённого файла. Не удаляй нужные файлы предыдущих агентов.',
-    \`ФОРМАТ ОТВЕТА (строго JSON): \${schema}\`,
+    `ФОРМАТ ОТВЕТА (строго JSON): ${schema}`,
     'Не используй Markdown fences. Не добавляй пояснения вне JSON.'
   ].filter(Boolean).join('\n\n');
 
@@ -385,7 +385,7 @@ async function runAgent(agent, prompt, context, previous) {
       return validate(repaired);
     } catch (repairError) {
       throw new Error(
-        \`Агент \${agent.name}: некорректный ответ после двух попыток. \${repairError.message}. Сократите запрос или повторите запуск.\`
+        `Агент ${agent.name}: некорректный ответ после двух попыток. ${repairError.message}. Сократите запрос или повторите запуск.`
       );
     }
   }
