@@ -276,7 +276,7 @@ function extractJson(text) {
       const ch = cleaned[i];
       if (inString) {
         if (escaped) escaped = false;
-        else if (ch === '\\\\') escaped = true;
+        else if (ch === '\\') escaped = true;
         else if (ch === '"') inString = false;
         continue;
       }
@@ -318,15 +318,15 @@ async function runAgent(agent, prompt, context, previous) {
     'Сохраняй полезные решения предыдущих агентов и не удаляй работающую функциональность без причины.',
     'Твой ответ обязан быть одним корректным JSON-объектом. Никакого Markdown и текста до или после JSON.',
     'Все значения JSON должны быть корректно экранированы. Код файлов передавай строками JSON.'
-  ].join('\\n');
+  ].join('\n');
 
   const user = [
-    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\\n${prompt}`,
-    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\\n${context}`,
-    previous ? `РЕЗУЛЬТАТ ПРЕДЫДУЩЕГО АГЕНТА:\\n${previous}` : '',
+    `ИСХОДНЫЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${prompt}`,
+    `ТЕХНИЧЕСКИЙ КОНТЕКСТ:\n${context}`,
+    previous ? `РЕЗУЛЬТАТ ПРЕДЫДУЩЕГО АГЕНТА:\n${previous}` : '',
     'Верни строго JSON: {"summary":"краткий итог","files":{"index.html":"полный код HTML","style.css":"полный код CSS","script.js":"полный код JS"}}.',
     'Не помещай тройные кавычки Markdown внутрь ответа. Если файл не нужен, не включай его.'
-  ].filter(Boolean).join('\\n\\n');
+  ].filter(Boolean).join('\n\n');
 
   const messages = [
     { role: 'system', content: system },
