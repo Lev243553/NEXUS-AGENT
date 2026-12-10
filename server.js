@@ -208,6 +208,14 @@ async function initializeDatabase() {
       status TEXT NOT NULL DEFAULT 'pending',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    -- Upgrade an older nexus_payments table created by a previous deployment.
+    -- CREATE TABLE IF NOT EXISTS does not add columns to an existing table.
+    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS id UUID;
+    UPDATE nexus_payments SET id = gen_random_uuid() WHERE id IS NULL;
+    ALTER TABLE nexus_payments ALTER COLUMN id SET DEFAULT gen_random_uuid();
+    ALTER TABLE nexus_payments ALTER COLUMN id SET NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS nexus_payments_id_uidx ON nexus_payments(id);
   `);
 }
 
