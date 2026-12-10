@@ -172,62 +172,44 @@ app.use((req, res, next) => {
 
 const asyncRoute = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-async function initializeDatabase() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS nexus_users (
-      id UUID PRIMARY KEY,
-      plan TEXT NOT NULL DEFAULT 'start' CHECK (plan IN ('start','go','max')),
-      plan_expires_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS nexus_usage (
-      user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
-      usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
-      request_count INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (user_id, usage_date)
-    );
-
-    CREATE TABLE IF NOT EXISTS nexus_projects (
-      id UUID PRIMARY KEY,
-      user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      files JSONB NOT NULL DEFAULT '{}'::jsonb,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS nexus_payments (
-      id UUID PRIMARY KEY,
-      user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
-      plan TEXT NOT NULL CHECK (plan IN ('go','max')),
-      amount_rub INTEGER NOT NULL,
-      amount_usdt NUMERIC(18,2),
-      usdt_rub_rate NUMERIC(18,6),
-      provider_payment_id TEXT,
-      payment_url TEXT,
-      status TEXT NOT NULL DEFAULT 'pending',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    -- Upgrade older nexus_payments tables created by previous deployments.
-    -- CREATE TABLE IF NOT EXISTS does not add missing columns to an existing table.
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS id UUID;
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS payment_id UUID;
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS amount_usdt NUMERIC(18,2);
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS usdt_rub_rate NUMERIC(18,6);
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS provider_payment_id TEXT;
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS payment_url TEXT;
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending';
-    ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
-
-    UPDATE nexus_payments SET id = gen_random_uuid() WHERE id IS NULL;
-    UPDATE nexus_payments SET payment_id = id WHERE payment_id IS NULL;
-    ALTER TABLE nexus_payments ALTER COLUMN id SET DEFAULT gen_random_uuid();
-    ALTER TABLE nexus_payments ALTER COLUMN id SET NOT NULL;
-    CREATE UNIQUE INDEX IF NOT EXISTS nexus_payments_id_uidx ON nexus_payments(id);
-  `);
+async function getPaymentsSchema() {
+  const result = await pool.query("SELECT column_name, data_type, udt_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='nexus_payments' ORDER BY ordinal_position");
+  return result.rows;
 }
 
+async function initializeDatabase() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS nexus_users (id UUID PRIMARY KEY, plan TEXT NOT NULL DEFAULT 'start' CHECK (plan IN ('start','go','max')), plan_expires_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS nexus_usage (user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE, usage_date DATE NOT NULL DEFAULT CURRENT_DATE, request_count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_id, usage_date))`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS nexus_projects (id UUID PRIMARY KEY, user_id UUID NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE, name TEXT NOT NULL, files JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS nexus_payments (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID, plan TEXT, amount_rub INTEGER, amount_usd NUMERIC(18,2), amount_usdt NUMERIC(18,2), usdt_rub_rate NUMERIC(18,6), provider_payment_id TEXT, payment_url TEXT, status TEXT DEFAULT 'pending', created_at TIMESTAMPTZ DEFAULT NOW())`);
+  const additions = [["id","UUID"],["payment_id","TEXT"],["user_id","UUID"],["plan","TEXT"],["amount_rub","INTEGER"],["amount_usd","NUMERIC(18,2)"],["amount_usdt","NUMERIC(18,2)"],["usdt_rub_rate","NUMERIC(18,6)"],["provider_payment_id","TEXT"],["payment_url","TEXT"],["status","TEXT DEFAULT 'pending'"],["created_at","TIMESTAMPTZ DEFAULT NOW()"]];
+  for (const [name, definition] of additions) await pool.query(`ALTER TABLE nexus_payments ADD COLUMN IF NOT EXISTS ${name} ${definition}`);
+  let columns = await getPaymentsSchema();
+  for (const name of ["id","payment_id"]) {
+    const column = columns.find(item => item.column_name === name);
+    if (!column) continue;
+    const value = column.udt_name === "uuid" ? "gen_random_uuid()" : "gen_random_uuid()::text";
+    await pool.query(`UPDATE nexus_payments SET ${name}=${value} WHERE ${name} IS NULL`);
+    if (!column.column_default) await pool.query(`ALTER TABLE nexus_payments ALTER COLUMN ${name} SET DEFAULT ${value}`);
+  }
+  await pool.query("CREATE INDEX IF NOT EXISTS nexus_payments_user_created_idx ON nexus_payments(user_id, created_at DESC)");
+}
+
+async function insertCompatiblePayment(v) {
+  const columns = await getPaymentsSchema();
+  const values = { id:v.paymentId, payment_id:v.paymentId, user_id:v.userId, plan:v.plan, amount_rub:v.amountRub, amount_usd:v.amountUsdt, amount_usdt:v.amountUsdt, usdt_rub_rate:v.rate, provider_payment_id:v.providerPaymentId || v.paymentId, payment_url:v.paymentUrl, status:"pending", created_at:new Date() };
+  const casts = { uuid:"uuid", text:"text", varchar:"text", bpchar:"text", int2:"smallint", int4:"integer", int8:"bigint", numeric:"numeric", float4:"real", float8:"double precision", timestamptz:"timestamptz", timestamp:"timestamp", date:"date", bool:"boolean" };
+  const names=[], expressions=[], params=[], missing=[];
+  for (const c of columns) {
+    if (!Object.prototype.hasOwnProperty.call(values,c.column_name)) { if(c.is_nullable==="NO" && !c.column_default) missing.push(c.column_name); continue; }
+    const value=values[c.column_name], cast=casts[c.udt_name];
+    if(value===undefined || !cast) { if(c.is_nullable==="NO" && !c.column_default) missing.push(c.column_name); continue; }
+    params.push(value); names.push(c.column_name); expressions.push(`$${params.length}::${cast}`);
+  }
+  if(missing.length) throw new Error(`Неизвестные обязательные поля nexus_payments: ${missing.join(", ")}. Включите DB_SCHEMA_DEBUG=true и откройте /api/debug/db-schema`);
+  if(!names.includes("user_id") || !names.includes("plan")) throw new Error("В nexus_payments отсутствуют поля user_id или plan");
+  await pool.query(`INSERT INTO nexus_payments (${names.join(",")}) VALUES (${expressions.join(",")})`,params);
+}
 async function ensureUser(userId) {
   await pool.query('INSERT INTO nexus_users (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [userId]);
 }
@@ -400,6 +382,12 @@ async function reserveDailyRequest(userId, plan) {
   }
 }
 
+app.get('/api/debug/db-schema', asyncRoute(async (_req, res) => {
+  if (String(process.env.DB_SCHEMA_DEBUG || '').toLowerCase() !== 'true') return res.status(404).json({ error: 'Not found' });
+  const columns = await getPaymentsSchema();
+  res.set('Cache-Control', 'no-store');
+  res.json({ table: 'public.nexus_payments', columns });
+}));
 app.get('/health', asyncRoute(async (_req, res) => {
   await pool.query('SELECT 1');
   res.json({ ok: true, service: 'NEXUS AI STUDIO', timestamp: new Date().toISOString() });
@@ -481,12 +469,10 @@ app.post('/api/billing/checkout', asyncRoute(async (req, res) => {
     return res.status(502).json({ error: 'Grosh не вернул ссылку оплаты. Проверьте формат ответа API.' });
   }
 
-  await pool.query(
-    `INSERT INTO nexus_payments
-       (id,payment_id,user_id,plan,amount_rub,amount_usdt,usdt_rub_rate,provider_payment_id,payment_url,status)
-     VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,'pending')`,
-    [paymentId, req.userId, plan, amountRub, amountUsdt, rate, providerId, paymentUrl]
-  );
+  await insertCompatiblePayment({
+    paymentId, userId: req.userId, plan, amountRub,
+    amountUsdt, rate, providerPaymentId: providerId, paymentUrl
+  });
 
   res.json({
     url: paymentUrl,
