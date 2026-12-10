@@ -74,29 +74,44 @@ const AGENTS = [
 let usdtRubCache = { rate: null, updatedAt: 0 };
 
 async function getUsdtRubRate() {
-  const cacheTtlMs = 60_000;
+  // Optional manual override avoids depending on CoinGecko rate limits.
+  const configuredRate = Number(process.env.RUB_PER_USDT);
+  if (Number.isFinite(configuredRate) && configuredRate > 0) {
+    usdtRubCache = { rate: configuredRate, updatedAt: Date.now() };
+    return configuredRate;
+  }
+
+  // Cache aggressively because Render may run several requests close together.
+  const cacheTtlMs = 15 * 60_000;
   if (usdtRubCache.rate && Date.now() - usdtRubCache.updatedAt < cacheTtlMs) {
     return usdtRubCache.rate;
   }
 
-  const response = await fetch(
-    'https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=rub',
-    { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) }
-  );
+  try {
+    const response = await fetch(
+      'https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=rub',
+      { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) }
+    );
 
-  if (!response.ok) {
-    if (usdtRubCache.rate && Date.now() - usdtRubCache.updatedAt < 15 * 60_000) {
+    if (!response.ok) {
+      if (usdtRubCache.rate && Date.now() - usdtRubCache.updatedAt < 24 * 60 * 60_000) {
+        return usdtRubCache.rate;
+      }
+      throw new Error(`CoinGecko ограничил запрос курса (HTTP ${response.status}). Задайте RUB_PER_USDT в Render Environment.`);
+    }
+
+    const body = await response.json();
+    const rate = Number(body && body.tether && body.tether.rub);
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('CoinGecko вернул некорректный курс USDT/RUB');
+
+    usdtRubCache = { rate, updatedAt: Date.now() };
+    return rate;
+  } catch (error) {
+    if (usdtRubCache.rate && Date.now() - usdtRubCache.updatedAt < 24 * 60 * 60_000) {
       return usdtRubCache.rate;
     }
-    throw new Error(`Курс USDT/RUB недоступен (HTTP ${response.status})`);
+    throw error;
   }
-
-  const body = await response.json();
-  const rate = Number(body && body.tether && body.tether.rub);
-  if (!Number.isFinite(rate) || rate <= 0) throw new Error('API вернул некорректный курс USDT/RUB');
-
-  usdtRubCache = { rate, updatedAt: Date.now() };
-  return rate;
 }
 
 function rubToUsdt(rubles, rate) {
@@ -394,7 +409,7 @@ app.get('/api/billing/rate', asyncRoute(async (_req, res) => {
     base: 'USDT',
     quote: 'RUB',
     rate,
-    source: 'CoinGecko',
+    source: process.env.RUB_PER_USDT ? 'Render Environment' : 'CoinGecko',
     updatedAt: new Date(usdtRubCache.updatedAt).toISOString()
   });
 }));
