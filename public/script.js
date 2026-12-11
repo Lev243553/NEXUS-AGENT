@@ -130,32 +130,66 @@ function setPreview(project){
   $('#openPreview').disabled=false;
 }
 async function runProject(){
-  const prompt=$('#projectPrompt').value.trim();
-  if(!prompt){toast('Сначала опишите, что нужно создать.');$('#projectPrompt').focus();return;}
-  const p=currentPlan();
-  if(state.used>=p.daily){toast('Дневной лимит исчерпан. Лимит обновится завтра.');return;}
-  const allowed=AGENTS.slice(0,p.agents);
+  const button=$('#createProject');
+  const prompt=$('#projectPrompt')?.value?.trim() || '';
+  if(!prompt){toast('Сначала опишите, что нужно создать.');$('#projectPrompt')?.focus();return;}
+  if(button?.dataset.running==='true') return;
+
   const overlay=$('#runOverlay');
-  overlay.classList.add('show');
-  $('#runMessage').textContent=`Подготавливаем ${allowed.length} агентов тарифа ${p.label}...`;
+  const message=$('#runMessage');
+  const previousLabel=button?.innerHTML;
+  if(button){button.dataset.running='true';button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML='<span>Запускаем...</span><b>…</b>';}
+  if(overlay) overlay.classList.add('show');
+  if(message) message.textContent='Подключаемся к серверу NEXUS...';
   $$('.agent-state').forEach(el=>{el.textContent='Ожидает';el.className='agent-state idle';});
-  $('#createProject').disabled=true;
-  const payload={prompt,plan:state.plan,agents:allowed.map(a=>a.id),attachments:state.attachments.map(f=>({name:f.name,type:f.type,size:f.size}))};
+
+  const payload={
+    prompt,
+    agents:AGENTS.slice(0,currentPlan().agents).map(a=>a.id)
+  };
+
   try{
-    const response=await fetch('/api/studio/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok) throw new Error(data.error||`Сервер ответил ${response.status}`);
-    if(!data.ok||!data.project) throw new Error(data.error||'Сервер не вернул готовый проект.');
-    state.used++;saveUsage();updatePlanUI();
-    const project={...data.project,id:data.project.id||crypto.randomUUID(),name:data.project.name||prompt.slice(0,42),createdAt:new Date().toISOString(),filesCount:Object.keys(data.project.files||{}).length};
-    state.projects.unshift(project);renderProjects();setPreview(project);
-    $('#projectPrompt').value='';state.attachments=[];
-    toast('Проект получен от NEXUS Engine.');
+    const response=await fetch('/api/studio/run',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','Accept':'application/json'},
+      credentials:'same-origin',
+      cache:'no-store',
+      body:JSON.stringify(payload),
+      signal:AbortSignal.timeout(240000)
+    });
+    const raw=await response.text();
+    let data={};
+    try{data=raw?JSON.parse(raw):{};}catch{throw new Error('Сервер вернул не JSON (HTTP '+response.status+'): '+raw.slice(0,180));}
+    if(!response.ok) throw new Error(data.error||('Ошибка сервера HTTP '+response.status));
+    if(!data.ok||!data.project||!data.project.files) throw new Error(data.error||'Сервер не вернул файлы проекта.');
+
+    const files=data.project.files;
+    if(!files['index.html']&&!files.html) throw new Error('Ответ получен, но в проекте нет index.html.');
+    state.used=Number(data.usage?.used ?? state.used+1);
+    saveUsage();updatePlanUI();
+    const project={
+      ...data.project,
+      id:data.project.id||crypto.randomUUID(),
+      name:data.project.name||prompt.slice(0,70),
+      createdAt:new Date().toISOString(),
+      filesCount:Object.keys(files).length
+    };
+    state.projects.unshift(project);
+    renderProjects();
+    setPreview(project);
+    $('#projectPrompt').value='';
+    state.attachments=[];
+    toast('Готово! Проект создан и передан в предпросмотр.');
   }catch(error){
-    toast(`Не удалось запустить: ${error.message}. Проверьте подключение backend.`);
+    console.error('[NEXUS] Ошибка запуска проекта:',error);
+    const messageText=error.name==='TimeoutError'
+      ? 'Сервер не ответил за 4 минуты. Проверьте Render Logs и CLODEx.'
+      : (error.message||'Неизвестная ошибка запуска.');
+    toast('Не удалось создать проект: '+messageText);
+    if(message) message.textContent=messageText;
   }finally{
-    overlay.classList.remove('show');
-    $('#createProject').disabled=false;
+    if(overlay) overlay.classList.remove('show');
+    if(button){button.dataset.running='false';button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=previousLabel||'<span>Запустить команду</span><b>↗</b>';}
   }
 }
 async function selectPlan(plan){
@@ -192,7 +226,7 @@ function openProject(id){
 
 $$('[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
 $$('[data-select-plan]').forEach(button=>button.addEventListener('click',()=>selectPlan(button.dataset.selectPlan)));
-$('#createProject').addEventListener('click',runProject);
+document.addEventListener('click',event=>{const button=event.target.closest('#createProject');if(button){event.preventDefault();runProject();}});
 $('#newProject').addEventListener('click',()=>{setView('studio');$('#projectPrompt').focus();});
 function openSidebar(){
   $('#sidebar').classList.add('open');
