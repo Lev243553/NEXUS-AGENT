@@ -724,7 +724,12 @@ app.get('/api/projects/:id', asyncRoute(async (req, res) => {
 
 app.use(express.static(path.join(__dirname, 'public'), {
   extensions: ['html'],
-  maxAge: process.env.NODE_ENV === 'production' ? '1h' : 0
+  maxAge: 0,
+  setHeaders(res) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
 }));
 
 app.use((req, res, next) => {
