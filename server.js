@@ -232,7 +232,10 @@ async function getUserPlan(userId) {
 
 async function callClodex(messages, options = {}) {
   const model = options.model || DEFAULT_MODEL;
-  const response = await fetch(`${CLODEX_BASE_URL}/chat/completions`, {
+  const startedAt = Date.now();
+  console.log(`[CLODEx] request start model=${model} timeoutMs=${options.timeoutMs ?? 120_000}`);
+  let response;
+  try { response = await fetch(`${CLODEX_BASE_URL}/chat/completions`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${CLODEX_API_KEY}`,
@@ -246,8 +249,11 @@ async function callClodex(messages, options = {}) {
       max_tokens: options.max_tokens ?? 7000
     }),
     signal: AbortSignal.timeout(options.timeoutMs ?? 120_000)
-  });
-
+  }); } catch (error) {
+    console.error(`[CLODEx] request failed model=${model} elapsedMs=${Date.now()-startedAt} error=${error.name}: ${error.message}`);
+    throw error;
+  }
+  console.log(`[CLODEx] response model=${model} status=${response.status} elapsedMs=${Date.now()-startedAt}`);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = data.error?.message || data.message || `CLODEx вернул HTTP ${response.status}`;
@@ -624,6 +630,8 @@ app.post('/api/billing/checkout', asyncRoute(async (req, res) => {
 }));
 
 app.post('/api/studio/run', asyncRoute(async (req, res) => {
+  const requestStartedAt = Date.now();
+  console.log(`[STUDIO] request received promptLength=${String(req.body?.prompt || '').length}`);
   const prompt = String(req.body?.prompt || '').trim();
   if (!prompt) return res.status(400).json({ error: 'Опишите проект перед запуском.' });
   if (prompt.length > 12000) return res.status(413).json({ error: 'Запрос слишком длинный (максимум 12 000 символов).' });
@@ -654,7 +662,9 @@ app.post('/api/studio/run', asyncRoute(async (req, res) => {
   }
 
   try {
+    console.log(`[STUDIO] generation started agents=${selectedAgents.map(a=>a.id).join(',')}`);
     const generated = await generateProject(prompt, selectedAgents);
+    console.log(`[STUDIO] generation completed elapsedMs=${Date.now()-requestStartedAt} files=${Object.keys(generated.files).length}`);
     const projectId = crypto.randomUUID();
     const name = prompt.replace(/\s+/g, ' ').slice(0, 70) || 'Новый проект';
 
