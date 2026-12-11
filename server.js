@@ -245,7 +245,7 @@ async function callClodex(messages, options = {}) {
       temperature: options.temperature ?? 0.35,
       max_tokens: options.max_tokens ?? 7000
     }),
-    signal: AbortSignal.timeout(120_000)
+    signal: AbortSignal.timeout(options.timeoutMs ?? 120_000)
   });
 
   const data = await response.json().catch(() => ({}));
@@ -256,6 +256,26 @@ async function callClodex(messages, options = {}) {
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) throw new Error('CLODEx вернул пустой ответ');
   return content.trim();
+}
+
+async function testClodexOnStartup() {
+  const startedAt = Date.now();
+  console.log(`[CLODEx TEST] Запуск проверки модели ${DEFAULT_MODEL}...`);
+  try {
+    const answer = await callClodex(
+      [
+        { role: 'system', content: 'Ты проверяешь доступность модели. Ответь строго одним словом: NEXUS_OK' },
+        { role: 'user', content: 'Проверка соединения. Ответь NEXUS_OK.' }
+      ],
+      { model: DEFAULT_MODEL, temperature: 0, max_tokens: 16, timeoutMs: 30000 }
+    );
+    const elapsed = Date.now() - startedAt;
+    const passed = answer.trim().includes('NEXUS_OK');
+    console.log(`[CLODEx TEST] ${passed ? 'PASS' : 'UNEXPECTED RESPONSE'} | model=${DEFAULT_MODEL} | HTTP=200 | ${elapsed}ms | ответ=${JSON.stringify(answer.slice(0, 160))}`);
+  } catch (error) {
+    const elapsed = Date.now() - startedAt;
+    console.error(`[CLODEx TEST] FAIL | model=${DEFAULT_MODEL} | ${elapsed}ms | ${error.name}: ${error.message}`);
+  }
 }
 
 function extractJson(text) {
@@ -713,7 +733,10 @@ app.use((err, req, res, _next) => {
 
 initializeDatabase()
   .then(() => {
-    app.listen(PORT, () => console.log(`NEXUS AI STUDIO listening on ${PORT}`));
+    app.listen(PORT, () => {
+      console.log(`NEXUS AI STUDIO listening on ${PORT}`);
+      void testClodexOnStartup();
+    });
   })
   .catch(error => {
     console.error('Database initialization failed:', error);
