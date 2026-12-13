@@ -331,7 +331,7 @@ function normalizeFiles(files) {
 
 async function runAgent(agent, prompt, context, previous) {
   const isDirector = agent.id === 'director';
-  const isProgrammer = agent.id === 'programmer';
+  const isProgrammer = agent.id === 'builder';
 
   const system = [
     `Ты агент ${agent.name} (${agent.role}) в NEXUS AI STUDIO.`,
