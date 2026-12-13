@@ -482,19 +482,19 @@ function buildPreviewDocument(files) {
 
   const css = findFile('style.css');
   const js = findFile('script.js');
-  const styleTag = css ? `<style>\n${css.replace(/<\\/style/gi, '<\\\\/style')}\n</style>` : '';
-  const scriptTag = js ? `<script>\n${js.replace(/<\\/script/gi, '<\\\\/script')}\n<\\/script>` : '';
+  const styleTag = css ? '<style>\n' + css.replace(/<\/style/gi, '<\\/style') + '\n</style>' : '';
+  const scriptTag = js ? '<script>\n' + js.replace(/<\/script/gi, '<\\/script') + '\n</script>' : '';
 
-  // Generated projects are stored as source files. Inline their main assets so
-  // the preview works independently of relative paths and browser base URLs.
-  html = html.replace(/<link\\b[^>]*href=["'][^"']*style\\.css[^"']*["'][^>]*>/gi, '');
-  html = html.replace(/<script\\b[^>]*src=["'][^"']*script\\.js[^"']*["'][^>]*>\\s*<\\/script>/gi, '');
+  // Inline the generated assets so the saved preview does not depend on
+  // relative paths, blob URLs, or the lifetime of the editor page.
+  html = html.replace(/<link\b[^>]*href=["'][^"']*style\.css[^"']*["'][^>]*>/gi, '');
+  html = html.replace(/<script\b[^>]*src=["'][^"']*script\.js[^"']*["'][^>]*>\s*<\/script>/gi, '');
   if (styleTag) {
-    if (/<\\/head>/i.test(html)) html = html.replace(/<\\/head>/i, `${styleTag}\\n</head>`);
-    else html = `${styleTag}\\n${html}`;
+    if (/<\/head>/i.test(html)) html = html.replace(/<\/head>/i, styleTag + '\n</head>');
+    else html = styleTag + '\n' + html;
   }
   if (scriptTag) {
-    if (/<\\/body>/i.test(html)) html = html.replace(/<\\/body>/i, `${scriptTag}\\n</body>`);
+    if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, scriptTag + '\n</body>');
     else html += scriptTag;
   }
   return html;
