@@ -61,7 +61,7 @@
         <div class="welcome-row">
           <div><div class="eyebrow"><span class="eyebrow-line"></span> ВАША AI-МАСТЕРСКАЯ</div>
             <h1>Создаём <span>приложения вместе.</span></h1>
-            <p class="lead">Опишите идею. Пять AI-агентов спроектируют, разработают и проверят ваш продукт.</p>
+            <p class="lead">Опишите идею. Два AI-агента спроектируют, разработают и проверят ваш продукт.</p>
           </div>
           <div class="date-chip"><span class="date-spark">✳</span><span id="todayLabel">NEXUS AI · STUDIO</span></div>
         </div>
@@ -82,11 +82,10 @@
             <section class="team-panel panel">
               <div class="section-top"><div><span class="tiny-label">MULTI-AGENT ENGINE</span><h2>Ваша команда</h2></div><button class="text-button" data-view="agents">Все агенты <span>↗</span></button></div>
               <div class="agent-grid" id="agentPreview">
-                <article class="agent-card"><span class="agent-avatar director">✳</span><div class="agent-info"><b>Director</b><small>Планирование и координация</small></div><span class="agent-state idle">Ожидает</span></article>
-                <article class="agent-card"><span class="agent-avatar coder">&lt;/&gt;</span><div class="agent-info"><b>Programmer</b><small>Разработка и код</small></div><span class="agent-state idle">Ожидает</span></article>
-                <article class="agent-card"><span class="agent-avatar design">◒</span><div class="agent-info"><b>Designer</b><small>Визуал и UX/UI</small></div><span class="agent-state idle">Ожидает</span></article>
+                <article class="agent-card"><span class="agent-avatar director">⌘</span><div class="agent-info"><b>Builder</b><small>Архитектура и разработка</small></div><span class="agent-state idle">Ожидает</span></article>
+                <article class="agent-card"><span class="agent-avatar coder">✓</span><div class="agent-info"><b>Reviewer</b><small>Проверка и исправление</small></div><span class="agent-state idle">Ожидает</span></article>
               </div>
-              <div class="team-foot"><span><i class="online-dot"></i> <b id="teamCount">5 агентов</b> доступны на START</span><button class="subtle-button" data-view="billing">Открыть больше <span>→</span></button></div>
+              <div class="team-foot"><span><i class="online-dot"></i> <b id="teamCount">2 агента</b> доступны на START</span><button class="subtle-button" data-view="billing">Открыть больше <span>→</span></button></div>
             </section>
 
             <section class="activity-panel panel">
@@ -131,7 +130,7 @@
       </section>
 
       <section class="view" id="view-agents">
-        <div class="page-heading"><div class="eyebrow">СПЕЦИАЛИСТЫ NEXUS</div><h1>Команда агентов</h1><p>Пять специализированных ролей работают над каждым проектом.</p></div>
+        <div class="page-heading"><div class="eyebrow">СПЕЦИАЛИСТЫ NEXUS</div><h1>Команда агентов</h1><p>Два агента работают вместе: создают проект и проверяют результат.</p></div>
         <div class="agent-directory" id="agentDirectory"></div>
       </section>
 
@@ -144,7 +143,7 @@
       <section class="view" id="view-billing">
         <div class="page-heading centered"><div class="eyebrow">NEXUS MEMBERSHIP</div><h1>Выберите свой <span>уровень.</span></h1><p>Больше агентов. Сильнее модели. Больше возможностей.</p></div>
         <div class="billing-grid" id="billingGrid">
-          <article class="billing-card" data-plan="start"><div class="billing-top"><span>01 / ESSENTIAL</span><span class="billing-mark">○</span></div><h2>START</h2><p>Начните воплощать идеи.</p><div class="billing-price">Бесплатно</div><div class="billing-limit"><b>2</b><span>запроса в день</span></div><ul><li>5 AI-агентов</li><li>Gemini 3.1 Flash Lite</li><li>Создание веб-проектов</li><li>Предпросмотр результата</li></ul><button class="billing-button" data-select-plan="start">Ваш текущий план</button></article>
+          <article class="billing-card" data-plan="start"><div class="billing-top"><span>01 / ESSENTIAL</span><span class="billing-mark">○</span></div><h2>START</h2><p>Начните воплощать идеи.</p><div class="billing-price">Бесплатно</div><div class="billing-limit"><b>2</b><span>запроса в день</span></div><ul><li>2 AI-агента</li><li>Gemini 3.1 Flash Lite</li><li>Создание веб-проектов</li><li>Предпросмотр результата</li></ul><button class="billing-button" data-select-plan="start">Ваш текущий план</button></article>
           <article class="billing-card featured" data-plan="go"><div class="featured-label">ПОПУЛЯРНЫЙ ВЫБОР</div><div class="billing-top"><span>02 / ADVANCED</span><span class="billing-mark">◈</span></div><h2>GO</h2><p>Для тех, кто создаёт серьёзно.</p><div class="billing-price">399 ₽ <small>за 30 дней · ручное продление</small></div><div class="billing-limit"><b>5</b><span>запросов в день</span></div><ul><li>5 AI-агентов</li><li>Модели для кода и дизайна</li><li>Проверка и исправление</li><li>Расширенный предпросмотр</li></ul><button class="billing-button primary" data-select-plan="go">Оформить GO · 399 ₽</button></article>
           <article class="billing-card" data-plan="max"><div class="billing-top"><span>03 / ULTIMATE</span><span class="billing-mark">✧</span></div><h2>MAX</h2><p>Максимальная мощность NEXUS.</p><div class="billing-price">899 ₽ <small>за 30 дней · ручное продление</small></div><div class="billing-limit"><b>10</b><span>запросов в день</span></div><ul><li>5 AI-агентов</li><li>Gemini 3.1 Flash Lite через CLODEx</li><li>Проверка кода тестером</li><li>Исправление ошибок и недочётов</li></ul><button class="billing-button" data-select-plan="max">Оформить MAX · 899 ₽</button></article>
         </div>
@@ -153,7 +152,7 @@
 
       <section class="view" id="view-settings">
         <div class="page-heading"><div class="eyebrow">PREFERENCES</div><h1>Настройки</h1><p>Параметры рабочего пространства NEXUS.</p></div>
-        <div class="panel settings-panel"><div class="setting-row"><div><b>Подключение API</b><small>Ключ CLODEx должен храниться только на сервере.</small></div><span class="setting-tag">SERVER SIDE</span></div><div class="setting-row"><div><b>Тема интерфейса</b><small>Премиальная тёмная тема.</small></div><span class="setting-tag">DARK</span></div><div class="setting-row"><div><b>Версия приложения</b><small>Подготовлено для будущей Android WebView-оболочки.</small></div><span class="setting-tag">WEB 1.0</span></div></div>
+        <div class="panel settings-panel"><div class="setting-row"><div><b>Подключение API</b><small>Ключ CLODEx должен храниться только на сервере.</small></div><span class="setting-tag">SERVER SIDE</span></div><div class="setting-row"><div><b>Тема интерфейса</b><small>Премиальная тёмная тема.</small></div><span class="setting-tag">DARK</span></div><div class="setting-row"><div><b>Версия приложения</b><small>Подготовлено для будущей Android WebView-оболочки.</small></div><span class="setting-tag">WEB 2.0</span></div></div>
       </section>
 
       <div class="toast" id="toast" role="status"></div>
