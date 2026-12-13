@@ -243,7 +243,7 @@ document.addEventListener('click',e=>{
 $('#openPreview').addEventListener('click',()=>{
   if(!state.activePreview?.id)return;
   const url='/preview/'+encodeURIComponent(state.activePreview.id);
-  const tab=window.open(url,'_blank','noopener');
+  const tab=window.open(url,'_blank');
   if(!tab) window.location.assign(url);
 });
 $('#helpButton').addEventListener('click',()=>toast('NEXUS Studio: создайте проект через поле запроса. Для генерации нужен backend /api/studio/run.'));
