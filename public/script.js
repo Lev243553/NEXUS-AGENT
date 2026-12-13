@@ -11,21 +11,18 @@
 */
 
 const PLAN_CONFIG = {
-  start: { label: 'START', daily: 2, agents: 5, description: 'Пять AI-специалистов для первых проектов.' },
-  go: { label: 'GO', daily: 5, agents: 5, description: 'Пять AI-специалистов и больше запусков.', priceRub: 399 },
-  max: { label: 'MAX', daily: 10, agents: 5, description: 'Пять AI-специалистов и максимальный дневной лимит.', priceRub: 899 }
+  start: { label: 'START', daily: 2, agents: 2, description: 'Два AI-специалиста для первых проектов.' },
+  go: { label: 'GO', daily: 5, agents: 2, description: 'Два AI-специалиста и больше запусков.', priceRub: 399 },
+  max: { label: 'MAX', daily: 10, agents: 2, description: 'Два AI-специалиста и максимальный дневной лимит.', priceRub: 899 }
 };
 
 const AGENTS = [
-  { id:'director', name:'Director', role:'Руководитель проекта', task:'Планирует продукт и координирует команду.', symbol:'✳', tier:'start', model:'gemini-3.1-flash-lite' },
-  { id:'architect', name:'Architect', role:'Архитектор приложения', task:'Проектирует структуру, компоненты и связи.', symbol:'⌘', tier:'start', model:'gemini-3.1-flash-lite' },
-  { id:'designer', name:'Designer', role:'UI/UX-дизайнер', task:'Создаёт дизайн-систему и интерфейс.', symbol:'◒', tier:'start', model:'gemini-3.1-flash-lite' },
-  { id:'programmer', name:'Programmer', role:'Разработчик', task:'Пишет код и собирает все файлы приложения.', symbol:'</>', tier:'start', model:'gemini-3.1-flash-lite' },
-  { id:'tester', name:'Tester', role:'QA-инженер', task:'Проверяет проект, исправляет ошибки и недочёты.', symbol:'✓', tier:'start', model:'gemini-3.1-flash-lite' }
+  { id:'builder', name:'Builder', role:'Архитектор и разработчик', task:'Проектирует продукт и создаёт полный код приложения.', symbol:'⌘', tier:'start', model:'gemini-3.1-flash-lite' },
+  { id:'reviewer', name:'Reviewer', role:'Ревьюер и тест-инженер', task:'Проверяет код, адаптивность и исправляет ошибки.', symbol:'✓', tier:'start', model:'gemini-3.1-flash-lite' }
 ];
 
 const MODEL_CATALOG = [
-  { name:'Gemini 3.1 Flash Lite', vendor:'Google', role:'Единая модель CLODEx для пяти специализированных агентов', access:'ALL PLANS', id:'gemini-3.1-flash-lite' }
+  { name:'Gemini 3.1 Flash Lite', vendor:'Google', role:'Единая модель CLODEx для двух AI-агентов', access:'ALL PLANS', id:'gemini-3.1-flash-lite' }
 ];
 
 const $ = (s, root=document) => root.querySelector(s);
@@ -79,7 +76,7 @@ function updatePlanUI(){
   $('#currentPlanName').textContent=p.label;
   $('#planDescription').textContent=p.description;
   $('#profilePlan').textContent=`${p.label} · ${p.daily} запросов/день`;
-  $('#teamCount').textContent='5 AI-агентов';
+  $('#teamCount').textContent='2 AI-агента';
   $('#agentPreview').innerHTML=AGENTS.slice(0,p.agents).map(agentCard).join('');
   $$('.billing-card').forEach(card=>{
     const active=card.dataset.plan===state.plan;
@@ -109,15 +106,13 @@ function renderProjects(){
 }
 function setPreview(project){
   const files=project.files||{};
-  const html=files['index.html']||files.html||'';
-  if(!html){toast('Проект создан, но index.html не найден в ответе сервера.');return;}
-  const css=files['style.css']||files.css||'';
-  const js=files['script.js']||files.js||'';
-  const safeDoc=html.replace('</head>',`<style>${css.replace(/<\/style/gi,'<\\/style')}</style></head>`).replace('</body>',`<script>${js.replace(/<\/script/gi,'<\\/script')}<\/script></body>`);
+  const hasHtml=files['index.html']||files.html||Object.keys(files).some(name=>name.split('/').pop()==='index.html');
+  if(!hasHtml){toast('Проект создан, но index.html не найден в ответе сервера.');return;}
   const frame=$('#previewFrame');
-  frame.hidden=false;$('#previewPlaceholder').hidden=true;
-  frame.srcdoc=safeDoc;
   state.activePreview=project;
+  frame.hidden=false;
+  $('#previewPlaceholder').hidden=true;
+  frame.src='/preview/'+encodeURIComponent(project.id);
   $('#previewStatus').textContent=project.name||'Проект готов';
   $('#openPreview').disabled=false;
 }
@@ -132,7 +127,7 @@ async function runProject(){
   const previousLabel=button?.innerHTML;
   if(button){button.dataset.running='true';button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML='<span>Запускаем...</span><b>…</b>';}
   if(overlay) overlay.classList.add('show');
-  if(message) message.textContent='Запускаем пять агентов NEXUS...';
+  if(message) message.textContent='Запускаем двух агентов NEXUS...';
   $$('.agent-state').forEach(el=>{el.textContent='Ожидает';el.className='agent-state idle';});
 
   const payload={
@@ -147,7 +142,7 @@ async function runProject(){
       credentials:'same-origin',
       cache:'no-store',
       body:JSON.stringify(payload),
-      signal:AbortSignal.timeout(240000)
+      signal:AbortSignal.timeout(180000)
     });
     const raw=await response.text();
     let data={};
@@ -175,7 +170,7 @@ async function runProject(){
   }catch(error){
     console.error('[NEXUS] Ошибка запуска проекта:',error);
     const messageText=error.name==='TimeoutError'
-      ? 'Сервер не ответил за 4 минуты. Проверьте Render Logs и CLODEx.'
+      ? 'Сервер не ответил за 3 минуты. Проверьте Render Logs и CLODEx.'
       : (error.message||'Неизвестная ошибка запуска.');
     toast('Не удалось создать проект: '+messageText);
     if(message) message.textContent=messageText;
@@ -246,9 +241,10 @@ document.addEventListener('click',e=>{
   if(button)openProject(button.dataset.openProject);
 });
 $('#openPreview').addEventListener('click',()=>{
-  if(!state.activePreview)return;
-  const frame=$('#previewFrame');
-  const w=window.open();if(w){w.document.open();w.document.write(frame.srcdoc);w.document.close();}
+  if(!state.activePreview?.id)return;
+  const url='/preview/'+encodeURIComponent(state.activePreview.id);
+  const tab=window.open(url,'_blank','noopener');
+  if(!tab) window.location.assign(url);
 });
 $('#helpButton').addEventListener('click',()=>toast('NEXUS Studio: создайте проект через поле запроса. Для генерации нужен backend /api/studio/run.'));
 $('#profileButton').addEventListener('click',()=>setView('settings'));
