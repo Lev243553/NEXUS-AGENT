@@ -434,7 +434,7 @@ async function runAgent(agent, prompt, context, previous) {
   }
 
   throw new Error(
-    `Агент ${agent.name}: не удалось получить корректный JSON после 3 попыток. ${lastError?.message || 'Неизвестная ошибка'}. Попробуйте сократить запрос.`
+    `Агент ${agent.name}: не удалось получить корректный JSON после 2 попыток. ${lastError?.message || 'Неизвестная ошибка'}. Попробуйте сократить запрос.`
   );
 }
 async function generateProject(prompt, allowedAgents) {
