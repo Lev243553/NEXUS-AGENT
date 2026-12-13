@@ -55,20 +55,17 @@ const pool = new Pool({
 });
 
 const PLANS = {
-  start: { name: 'START', daily: 2, agents: 3, priceRub: 0 },
-  go:    { name: 'GO', daily: 5, agents: 6, priceRub: 399 },
-  max:   { name: 'MAX', daily: 10, agents: 8, priceRub: 899 }
+  start: { name: 'START', daily: 2, agents: 5, priceRub: 0 },
+  go:    { name: 'GO', daily: 5, agents: 5, priceRub: 399 },
+  max:   { name: 'MAX', daily: 10, agents: 5, priceRub: 899 }
 };
 
 const AGENTS = [
-  { id: 'director', name: 'DIRECTOR', role: 'Руководитель проекта', task: 'Проанализируй запрос, уточни структуру продукта и составь технический план.' },
-  { id: 'programmer', name: 'PROGRAMMER', role: 'Разработчик', task: 'Создай полноценную реализацию продукта. Подготовь HTML, CSS, JavaScript и необходимые файлы.' },
-  { id: 'designer', name: 'DESIGNER', role: 'UI/UX-дизайнер', task: 'Спроектируй визуальную систему, адаптивность, доступность и пользовательские сценарии.' },
-  { id: 'engineer', name: 'ENGINEER', role: 'Системный инженер', task: 'Проверь архитектуру, структуру файлов, API, интеграции и обработку ошибок.' },
-  { id: 'tester', name: 'TESTER', role: 'QA-инженер', task: 'Проведи ревью, найди логические ошибки, неполные функции и проблемы адаптивности.' },
-  { id: 'security', name: 'SECURITY AUDITOR', role: 'Аудитор безопасности', task: 'Проверь XSS, утечки секретов, небезопасные запросы и обработку пользовательских данных.' },
-  { id: 'performance', name: 'PERFORMANCE ENGINEER', role: 'Инженер производительности', task: 'Оптимизируй производительность, размер кода, загрузку и отзывчивость интерфейса.' },
-  { id: 'analyst', name: 'PRODUCT ANALYST', role: 'Продуктовый аналитик', task: 'Проверь соответствие результата исходной задаче и предложи конкретные улучшения.' }
+  { id: 'director', name: 'DIRECTOR', role: 'Руководитель проекта', task: 'Проанализируй запрос, определи цели, пользовательские сценарии и составь подробный план. Не пиши код.' },
+  { id: 'architect', name: 'ARCHITECT', role: 'Архитектор приложения', task: 'Спроектируй архитектуру приложения, структуру файлов, компоненты, данные и связи. Создай краткий ARCHITECTURE.md и при необходимости конфигурационные файлы.' },
+  { id: 'designer', name: 'DESIGNER', role: 'UI/UX-дизайнер', task: 'Создай цельную дизайн-систему, адаптивный интерфейс, доступность и понятные пользовательские сценарии. Реализуй визуальную часть в файлах проекта.' },
+  { id: 'programmer', name: 'PROGRAMMER', role: 'Разработчик', task: 'Реализуй приложение целиком: HTML, CSS, JavaScript и логику. Обязательно создай index.html и все необходимые файлы.' },
+  { id: 'tester', name: 'TESTER', role: 'QA-инженер', task: 'Проведи ревью всех файлов, найди реальные ошибки и неполные функции. Исправь найденное непосредственно в файлах. Не заявляй о запуске браузерных тестов, если ты их не запускал.' }
 ];
 
 let usdtRubCache = { rate: null, updatedAt: 0 };
@@ -533,7 +530,7 @@ app.get('/api/debug/db-schema', asyncRoute(async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ table: 'public.nexus_payments', columns });
 }));
-app.get('/health', asyncRoute(async (_req, res) => {
+app.get(['/health', '/api/health'], asyncRoute(async (_req, res) => {
   await pool.query('SELECT 1');
   res.json({ ok: true, service: 'NEXUS AI STUDIO', timestamp: new Date().toISOString() });
 }));
