@@ -11,29 +11,21 @@
 */
 
 const PLAN_CONFIG = {
-  start: { label: 'START', daily: 2, agents: 3, description: 'Всё необходимое, чтобы начать создавать.' },
-  go: { label: 'GO', daily: 5, agents: 6, description: 'Больше специалистов и специализированные модели.', priceRub: 399 },
-  max: { label: 'MAX', daily: 10, agents: 8, description: 'Полная команда и максимальные возможности.', priceRub: 899 }
+  start: { label: 'START', daily: 2, agents: 5, description: 'Пять AI-специалистов для первых проектов.' },
+  go: { label: 'GO', daily: 5, agents: 5, description: 'Пять AI-специалистов и больше запусков.', priceRub: 399 },
+  max: { label: 'MAX', daily: 10, agents: 5, description: 'Пять AI-специалистов и максимальный дневной лимит.', priceRub: 899 }
 };
 
 const AGENTS = [
-  { id:'director', name:'Director', role:'Руководитель проекта', task:'Разбивает запрос на этапы, распределяет задачи и принимает итог.', symbol:'✳', tier:'start', model:'Gemini 3.1 Flash' },
-  { id:'programmer', name:'Programmer', role:'Разработчик', task:'Пишет HTML, CSS, JavaScript и логику приложения.', symbol:'</>', tier:'start', model:'Claude Code model · проверить ID CLODEx' },
-  { id:'designer', name:'Designer', role:'UI/UX-дизайнер', task:'Создаёт визуальную систему, адаптивность и пользовательские сценарии.', symbol:'◒', tier:'start', model:'Gemini Flash / vision model' },
-  { id:'engineer', name:'Engineer', role:'Системный инженер', task:'Проектирует структуру, API, интеграции и серверную архитектуру.', symbol:'⌘', tier:'go', model:'Claude Sonnet · проверить ID CLODEx' },
-  { id:'tester', name:'Tester', role:'QA-инженер', task:'Проверяет код, находит ошибки и формирует задачи на исправление.', symbol:'✓', tier:'go', model:'Claude Sonnet · проверить ID CLODEx' },
-  { id:'security', name:'Security Auditor', role:'Аудитор безопасности', task:'Ищет уязвимости, утечки секретов и небезопасные настройки.', symbol:'◇', tier:'go', model:'Security-focused model · назначить после проверки' },
-  { id:'performance', name:'Performance Engineer', role:'Инженер производительности', task:'Оптимизирует скорость загрузки, ресурсы и производительность.', symbol:'ϟ', tier:'max', model:'Claude Opus / сильная coding model' },
-  { id:'analyst', name:'Product Analyst', role:'Продуктовый аналитик', task:'Проверяет полноту требований, UX-сценарии и ценность результата.', symbol:'⌁', tier:'max', model:'Reasoning model · проверить ID CLODEx' }
+  { id:'director', name:'Director', role:'Руководитель проекта', task:'Планирует продукт и координирует команду.', symbol:'✳', tier:'start', model:'gemini-3.1-flash-lite' },
+  { id:'architect', name:'Architect', role:'Архитектор приложения', task:'Проектирует структуру, компоненты и связи.', symbol:'⌘', tier:'start', model:'gemini-3.1-flash-lite' },
+  { id:'designer', name:'Designer', role:'UI/UX-дизайнер', task:'Создаёт дизайн-систему и интерфейс.', symbol:'◒', tier:'start', model:'gemini-3.1-flash-lite' },
+  { id:'programmer', name:'Programmer', role:'Разработчик', task:'Пишет код и собирает все файлы приложения.', symbol:'</>', tier:'start', model:'gemini-3.1-flash-lite' },
+  { id:'tester', name:'Tester', role:'QA-инженер', task:'Проверяет проект, исправляет ошибки и недочёты.', symbol:'✓', tier:'start', model:'gemini-3.1-flash-lite' }
 ];
 
 const MODEL_CATALOG = [
-  { name:'Gemini 3.1 Flash', vendor:'Google', role:'Быстрые базовые задачи и координация', access:'START', id:'gemini-3.1-flash' },
-  { name:'Claude Code', vendor:'Anthropic', role:'Генерация и рефакторинг кода', access:'GO', id:'Проверить точный model ID в CLODEx' },
-  { name:'Claude Sonnet', vendor:'Anthropic', role:'Инженерия, тестирование и сложная разработка', access:'GO', id:'Проверить точный model ID в CLODEx' },
-  { name:'Claude Opus', vendor:'Anthropic', role:'Сложное планирование и оптимизация', access:'MAX', id:'Проверить точный model ID в CLODEx' },
-  { name:'Gemini Vision', vendor:'Google', role:'Анализ интерфейсов и визуальных материалов', access:'GO / MAX', id:'Проверить доступность в CLODEx' },
-  { name:'Reasoning model', vendor:'Provider routing', role:'Глубокий анализ требований и архитектуры', access:'MAX', id:'Выбрать из реально доступных моделей' }
+  { name:'Gemini 3.1 Flash Lite', vendor:'Google', role:'Единая модель CLODEx для пяти специализированных агентов', access:'ALL PLANS', id:'gemini-3.1-flash-lite' }
 ];
 
 const $ = (s, root=document) => root.querySelector(s);
@@ -87,7 +79,7 @@ function updatePlanUI(){
   $('#currentPlanName').textContent=p.label;
   $('#planDescription').textContent=p.description;
   $('#profilePlan').textContent=`${p.label} · ${p.daily} запросов/день`;
-  $('#teamCount').textContent=`${p.agents} ${p.agents===3?'агента':'агентов'}`;
+  $('#teamCount').textContent='5 AI-агентов';
   $('#agentPreview').innerHTML=AGENTS.slice(0,p.agents).map(agentCard).join('');
   $$('.billing-card').forEach(card=>{
     const active=card.dataset.plan===state.plan;
@@ -140,12 +132,12 @@ async function runProject(){
   const previousLabel=button?.innerHTML;
   if(button){button.dataset.running='true';button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML='<span>Запускаем...</span><b>…</b>';}
   if(overlay) overlay.classList.add('show');
-  if(message) message.textContent='Подключаемся к серверу NEXUS...';
+  if(message) message.textContent='Запускаем пять агентов NEXUS...';
   $$('.agent-state').forEach(el=>{el.textContent='Ожидает';el.className='agent-state idle';});
 
   const payload={
     prompt,
-    agents:AGENTS.slice(0,currentPlan().agents).map(a=>a.id)
+    agents:AGENTS.map(a=>a.id)
   };
 
   try{
@@ -267,14 +259,26 @@ async function syncSubscription(){
     const response=await fetch('/api/billing/me',{headers:{'Accept':'application/json'}});
     if(!response.ok)return;
     const data=await response.json();
+    if(Number.isFinite(Number(data.used))) state.used=Number(data.used);
     if(data.plan && PLAN_CONFIG[data.plan]){
       state.plan=data.plan;
       localStorage.setItem('nexus-plan',data.plan);
       updatePlanUI();
     }
+    updatePlanUI();
   }catch{/* static preview can run without the billing backend */}
 }
+async function loadProjects(){
+  try{
+    const response=await fetch('/api/projects',{headers:{'Accept':'application/json'},credentials:'same-origin',cache:'no-store'});
+    if(!response.ok)return;
+    const data=await response.json();
+    state.projects=(data.projects||[]).map(p=>({...p,filesCount:Object.keys(p.files||{}).length}));
+    renderProjects();
+  }catch(error){console.warn('[NEXUS] Не удалось загрузить проекты:',error);}
+}
 syncSubscription();
+loadProjects();
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setView('studio');$('#projectPrompt').focus();}
   if(e.key==='Escape')closeSidebar();
