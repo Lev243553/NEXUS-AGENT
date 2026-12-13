@@ -1,74 +1,70 @@
-# NEXUS AI Studio 2.1 · Render backend
+# NEXUS STUDIO v1.0
 
-## Важно про Grosh (проверено по https://grosh.me/integration)
+NEXUS STUDIO превращает текстовое описание идеи в готовый веб-проект с помощью пяти последовательных AI-агентов.
 
-Текущая документация Grosh описывает:
-- `POST https://pay.grosh.me/api/payments`
-- поле `amount` в USD, а не `amountRub`
-- webhook с `paymentId` и `status: "paid"`
-- проверку через `GET /api/payments/:paymentId`
-- одноразовый платёж.
+## Команда
 
-В открытой документации нет `POST /api/subscriptions` и нет документированного автопродления. Поэтому этот backend после оплаты выдаёт GO/MAX на 30 дней, но автоматическое списание не заявляет. Пользователю потребуется продлевать тариф вручную. Текущие подписи «399 ₽/месяц · автопродление» во frontend нужно изменить на «на 30 дней · ручное продление», пока Grosh не подтвердит рекуррентные платежи отдельно.
+1. **Director** — анализирует запрос и формирует план.
+2. **Architect** — проектирует структуру и создаёт описание архитектуры.
+3. **Designer** — формирует визуальную систему и интерфейс.
+4. **Programmer** — пишет код и создаёт файлы приложения.
+5. **Tester** — проверяет результат и вносит исправления в файлы.
 
-Grosh API принимает USD. Сервер намеренно не переводит 399/899 RUB в USD по выдуманному курсу. Для включения checkout задайте `GO_PRICE_USD` и `MAX_PRICE_USD` в Render после выбора точных сумм в долларах. Пока переменные пустые, сервер не создаст платёж.
+Все пять агентов доступны на START, GO и MAX. Тарифы различаются дневными лимитами: START — 2 запуска, GO — 5, MAX — 10.
 
-## Что реализовано
+## Стек
 
-- Express backend, совместимый с Render Web Service.
-- PostgreSQL: пользователи (анонимная подписанная браузерная сессия), тарифы, платежи, дневные лимиты, проекты.
-- CLODEx OpenAI-compatible `/chat/completions`.
-- Команда из 3/6/8 агентов по тарифу.
-- `POST /api/studio/run`, `GET /api/projects`, `GET /api/projects/:id`.
-- Grosh checkout и webhook с повторной проверкой статуса у Grosh.
-- Повторные webhook-события не активируют период повторно.
-- Секреты остаются на сервере.
+- Node.js 20+
+- Express 5
+- PostgreSQL
+- CLODEx API, OpenAI-compatible endpoint
+- Модель по умолчанию: `gemini-3.1-flash-lite`
+- Frontend: HTML, CSS и JavaScript в `public/`
+- Хостинг: Render Web Service
 
-## Ограничение аккаунтов
+## Переменные Render
 
-В текущем frontend нет регистрации/входа. Поэтому MVP использует подписанную HttpOnly cookie как анонимный идентификатор браузера. Это годится для тестирования и привязки тарифа к тому же браузеру, но это ещё не полноценная система аккаунтов: при очистке cookie пользователь потеряет доступ к своему профилю/подписке. Перед публичным запуском нужно добавить регистрацию и вход.
+Обязательные:
+- `DATABASE_URL` — PostgreSQL connection string.
+- `SESSION_SECRET` — случайная строка минимум 32 символа.
+- `CLODEX_API_KEY` — ключ CLODEx.
 
-## Развёртывание
+Рекомендуемые:
+- `CLODEX_BASE_URL=https://clodex.xyz/v1`
+- `CLODEX_MODEL=gemini-3.1-flash-lite`
+- `PUBLIC_URL=https://ИМЯ-СЕРВИСА.onrender.com`
 
-1. Создай PostgreSQL database (например, Render PostgreSQL или Neon).
-2. Скопируй `DATABASE_URL` из базы.
-3. Загрузи содержимое папки в GitHub repository.
-4. В Render выбери New → Blueprint и подключи репозиторий с `render.yaml`, либо создай Web Service вручную:
-   - Build: `npm install`
-   - Start: `npm start`
-   - Runtime: Node
-5. В Environment добавь:
-   - `DATABASE_URL`
-   - `SESSION_SECRET` (длинная случайная строка минимум 32 символа)
-   - `CLODEX_API_KEY`
-   - `CLODEX_BASE_URL=https://clodex.xyz/v1`
-   - `CLODEX_MODEL=gemini-3.1-flash-lite`
-   - `GROSH_API_TOKEN`
-   - `PUBLIC_URL=https://ИМЯ-СЕРВИСА.onrender.com`
-   - `GO_PRICE_USD` и `MAX_PRICE_USD` после определения USD цен.
-6. В Grosh укажи webhook:
-   `https://ИМЯ-СЕРВИСА.onrender.com/api/webhooks/grosh`
-7. Проверка:
-   `https://ИМЯ-СЕРВИСА.onrender.com/api/health`
+Для платежей:
+- `GROSH_API_TOKEN`
 
-## Frontend
+## Render
 
-Положи текущие `index.html`, `style.css`, `script.js` в папку `public/`.
-Текущий `script.js` уже вызывает:
-- `POST /api/studio/run`
-- `POST /api/billing/checkout`
-- `GET /api/billing/me`
+В репозитории есть `render.yaml`. Можно создать сервис через Blueprint. При ручном создании укажи:
 
-Для правильного обновления проектов после перезагрузки фронтенд позже нужно подключить к `GET /api/projects`. Сейчас клиентский список проектов пока локальный.
+- Runtime: Node
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check: `/api/health`
 
-## Лимиты и модели
+## API
 
-Сервер сам определяет тариф, количество агентов и дневной лимит. Значения `plan` и `agents`, присланные браузером, не используются как источник прав доступа.
-По умолчанию все агенты используют `CLODEX_MODEL`. Можно задать отдельные модели:
-`CLODEX_MODEL_DIRECTOR`, `CLODEX_MODEL_PROGRAMMER`, `CLODEX_MODEL_DESIGNER`,
-`CLODEX_MODEL_ENGINEER`, `CLODEX_MODEL_TESTER`, `CLODEX_MODEL_SECURITY`,
-`CLODEX_MODEL_PERFORMANCE`, `CLODEX_MODEL_ANALYST`.
+- `GET /api/health` — состояние сервера и PostgreSQL.
+- `GET /api/billing/me` — текущий тариф и дневной лимит.
+- `POST /api/studio/run` — запуск команды агентов и генерация файлов.
+- `GET /api/projects` — список сохранённых проектов.
+- `GET /api/projects/:id` — загрузка проекта.
 
-## Важное для Render Free
+Ключ CLODEx хранится только на сервере. Браузер получает только готовые файлы проекта.
 
-Бесплатный веб-сервис может засыпать после периода бездействия, поэтому первый запрос после сна иногда медленный. Не используй временную файловую систему сервиса для хранения данных: проекты и платежи хранятся в PostgreSQL.
+## Текущие ограничения v1.0
+
+- Генерируются веб-проекты HTML/CSS/JavaScript. Полноценная генерация нативных Android-проектов пока не включена.
+- Предпросмотр использует sandboxed iframe.
+- APK-экспорт будет отдельным следующим этапом через Capacitor.
+- Вход выполняется по анонимной подписанной HttpOnly cookie. Регистрация и восстановление аккаунта ещё не реализованы.
+- Агент-тестер выполняет AI-ревью и может исправлять файлы, но это не заменяет запуск реальных браузерных автотестов.
+- Бесплатный Render может усыплять сервис после периода бездействия.
+
+## Безопасность
+
+Не добавляй `CLODEX_API_KEY`, `GROSH_API_TOKEN` или `SESSION_SECRET` в GitHub. Все секреты должны находиться только в Render Environment.
