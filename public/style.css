@@ -41,6 +41,6 @@ button,a{ -webkit-tap-highlight-color:transparent }
 }
 @media(max-width:560px){
   .preview-card{padding:16px}
-  .preview-window iframe{height:68vh;min-height:420px}
+  .preview-window iframe{height:min(68vh,620px);min-height:420px}
   .preview-card .section-top h2{font-size:16px}
 }
