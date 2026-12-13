@@ -18,3 +18,29 @@ button,a{ -webkit-tap-highlight-color:transparent }
  .panel,.plan-card,.billing-card{backdrop-filter:none}
 }
 @media(prefers-reduced-motion:reduce){.sidebar,.sidebar-backdrop{transition:none!important}}
+
+
+/* NEXUS V2: stable mobile layout and usable live preview */
+.preview-window iframe{
+  display:block;
+  width:100%;
+  height:520px;
+  min-height:420px;
+  border:0;
+  background:#fff;
+}
+.preview-window{width:100%;min-width:0}
+.preview-card{min-width:0;overflow:hidden}
+.preview-footer{gap:12px}
+.preview-footer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preview-footer button{flex:0 0 auto;padding:8px 0 8px 12px}
+@media(max-width:850px){
+  .right-column{grid-template-columns:minmax(0,1fr)}
+  .tip-card{grid-column:auto}
+  .preview-window iframe{height: min(72vh,620px);min-height:460px}
+}
+@media(max-width:560px){
+  .preview-card{padding:16px}
+  .preview-window iframe{height:68vh;min-height:420px}
+  .preview-card .section-top h2{font-size:16px}
+}
