@@ -55,17 +55,14 @@ const pool = new Pool({
 });
 
 const PLANS = {
-  start: { name: 'START', daily: 2, agents: 5, priceRub: 0 },
-  go:    { name: 'GO', daily: 5, agents: 5, priceRub: 399 },
-  max:   { name: 'MAX', daily: 10, agents: 5, priceRub: 899 }
+  start: { name: 'START', daily: 2, agents: 2, priceRub: 0 },
+  go:    { name: 'GO', daily: 5, agents: 2, priceRub: 399 },
+  max:   { name: 'MAX', daily: 10, agents: 2, priceRub: 899 }
 };
 
 const AGENTS = [
-  { id: 'director', name: 'DIRECTOR', role: 'Руководитель проекта', task: 'Проанализируй запрос, определи цели, пользовательские сценарии и составь подробный план. Не пиши код.' },
-  { id: 'architect', name: 'ARCHITECT', role: 'Архитектор приложения', task: 'Спроектируй архитектуру приложения, структуру файлов, компоненты, данные и связи. Создай краткий ARCHITECTURE.md и при необходимости конфигурационные файлы.' },
-  { id: 'designer', name: 'DESIGNER', role: 'UI/UX-дизайнер', task: 'Создай цельную дизайн-систему, адаптивный интерфейс, доступность и понятные пользовательские сценарии. Реализуй визуальную часть в файлах проекта.' },
-  { id: 'programmer', name: 'PROGRAMMER', role: 'Разработчик', task: 'Реализуй приложение целиком: HTML, CSS, JavaScript и логику. Обязательно создай index.html и все необходимые файлы.' },
-  { id: 'tester', name: 'TESTER', role: 'QA-инженер', task: 'Проведи ревью всех файлов, найди реальные ошибки и неполные функции. Исправь найденное непосредственно в файлах. Не заявляй о запуске браузерных тестов, если ты их не запускал.' }
+  { id: 'builder', name: 'BUILDER', role: 'Архитектор и разработчик', task: 'За один проход спроектируй и реализуй весь веб-проект. Сам выбери архитектуру, UX, визуальный стиль и напиши полный рабочий HTML, CSS и JavaScript. Обязательно создай index.html. Не добавляй фиктивные кнопки и пустые заглушки.' },
+  { id: 'reviewer', name: 'REVIEWER', role: 'Ревьюер и тест-инженер', task: 'Проведи внимательное ревью созданного проекта. Ищи ошибки HTML/CSS/JS, сломанные ссылки, неработающие кнопки, проблемы мобильной адаптации и безопасности. Исправь найденное прямо в файлах. Не переписывай проект без необходимости и не заявляй о тестах, которые не запускал.' }
 ];
 
 let usdtRubCache = { rate: null, updatedAt: 0 };
@@ -401,19 +398,19 @@ async function runAgent(agent, prompt, context, previous) {
     return parsed;
   };
 
-  const maxTokens = isDirector ? 3500 : 12000;
+  const maxTokens = isProgrammer ? 9000 : 2800;
   let raw = await callClodex(messages, {
     max_tokens: maxTokens,
     temperature: 0.15
   });
 
   let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
       return validate(raw);
     } catch (error) {
       lastError = error;
-      if (attempt === 2) break;
+      if (attempt === 1) break;
 
       const repairPrompt = [
         `ПРЕДЫДУЩИЙ ОТВЕТ НЕ ПРОШЁЛ ПРОВЕРКУ: ${error.message}`,
@@ -477,6 +474,42 @@ async function generateProject(prompt, allowedAgents) {
 
   return { summary, plan, files };
 }
+function buildPreviewDocument(files) {
+  const entries = Object.entries(files || {});
+  const findFile = (name) => files[name] || entries.find(([key]) => key.split('/').pop() === name)?.[1] || '';
+  let html = findFile('index.html');
+  if (!html) throw new Error('В проекте отсутствует index.html');
+
+  const css = findFile('style.css');
+  const js = findFile('script.js');
+  const styleTag = css ? `<style>\n${css.replace(/<\\/style/gi, '<\\\\/style')}\n</style>` : '';
+  const scriptTag = js ? `<script>\n${js.replace(/<\\/script/gi, '<\\\\/script')}\n<\\/script>` : '';
+
+  // Generated projects are stored as source files. Inline their main assets so
+  // the preview works independently of relative paths and browser base URLs.
+  html = html.replace(/<link\\b[^>]*href=["'][^"']*style\\.css[^"']*["'][^>]*>/gi, '');
+  html = html.replace(/<script\\b[^>]*src=["'][^"']*script\\.js[^"']*["'][^>]*>\\s*<\\/script>/gi, '');
+  if (styleTag) {
+    if (/<\\/head>/i.test(html)) html = html.replace(/<\\/head>/i, `${styleTag}\\n</head>`);
+    else html = `${styleTag}\\n${html}`;
+  }
+  if (scriptTag) {
+    if (/<\\/body>/i.test(html)) html = html.replace(/<\\/body>/i, `${scriptTag}\\n</body>`);
+    else html += scriptTag;
+  }
+  return html;
+}
+
+app.get('/preview/:id', asyncRoute(async (req, res) => {
+  const result = await pool.query(
+    'SELECT files FROM nexus_projects WHERE id=$1 AND user_id=$2',
+    [req.params.id, req.userId]
+  );
+  if (!result.rowCount) return res.status(404).type('text').send('Проект не найден');
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(buildPreviewDocument(result.rows[0].files));
+}));
+
 async function reserveDailyRequest(userId, plan) {
   const client = await pool.connect();
   try {
