@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
@@ -117,6 +117,11 @@
                 <iframe id="previewFrame" title="Предпросмотр проекта" sandbox="allow-scripts allow-forms" hidden></iframe>
               </div>
               <div class="preview-footer"><span id="previewStatus">Ожидает проект</span><button id="openPreview" disabled>Открыть ↗</button></div>
+              <div class="project-file-tools">
+                <div><b>Файлы проекта</b><small>Скачивайте файлы отдельно или одним архивом.</small></div>
+                <button id="downloadProject" type="button" disabled>Скачать ZIP ↓</button>
+              </div>
+              <div class="project-files" id="projectFiles"><p class="files-empty">После создания проекта здесь появятся его файлы.</p></div>
             </section>
 
             <section class="tip-card"><span class="tip-icon">✦</span><div><b>Идея дня</b><p>Чем конкретнее задача, тем точнее команда распределит работу между агентами.</p></div></section>
@@ -159,6 +164,6 @@
       <div class="run-overlay" id="runOverlay"><div class="run-modal"><div class="run-spinner"></div><span class="tiny-label">NEXUS ENGINE</span><h3>Команда приступила к работе</h3><p id="runMessage">Распределяем задачи между агентами...</p><div class="run-progress"><span></span></div><small>Не закрывайте страницу во время выполнения.</small></div></div>
     </main>
   </div>
-  <script src="script.js?v=2"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>
