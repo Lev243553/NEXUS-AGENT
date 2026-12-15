@@ -118,7 +118,7 @@ function makePreviewDocument(project){
   let cssInserted=false,jsInserted=false;
   for(const [name,content] of cssFiles){
     const base=name.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    const linkPattern=new RegExp('<link\\b(?=[^>]*href=["\\'][^"\\']*'+base+'["\\'])[^>]*>','i');
+    const linkPattern=new RegExp("<link\\\\b(?=[^>]*href=[\\"'][^\\"']*"+base+"[\\"'])[^>]*>","i");
     const style='<style>\\n'+content.replace(/<\\/style/gi,'<\\\\/style')+'\\n</style>';
     if(linkPattern.test(html)){html=html.replace(linkPattern,style);cssInserted=true;}
   }
@@ -128,7 +128,7 @@ function makePreviewDocument(project){
   }
   for(const [name,content] of jsFiles){
     const base=name.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-    const scriptPattern=new RegExp('<script\\b(?=[^>]*src=["\\'][^"\\']*'+base+'["\\'])[^>]*>\\s*</script>','i');
+    const scriptPattern=new RegExp("<script\\\\b(?=[^>]*src=[\\"'][^\\"']*"+base+"[\\"'])[^>]*>\\\\s*</script>","i");
     const script='<script>\\n'+content.replace(/<\\/script/gi,'<\\\\/script')+'\\n</script>';
     if(scriptPattern.test(html)){html=html.replace(scriptPattern,script);jsInserted=true;}
   }
