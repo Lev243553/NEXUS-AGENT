@@ -104,17 +104,97 @@ function renderProjects(){
   $('#recentProjects').innerHTML=state.projects.slice(0,4).map(p=>`<div class="project-row"><span class="project-thumb">▧</span><div class="project-row-info"><b>${escapeHTML(p.name)}</b><small>${new Date(p.createdAt).toLocaleString('ru-RU')}</small></div><button data-open-project="${escapeHTML(p.id)}">Открыть</button></div>`).join('') || `<div class="empty-project"><span class="empty-icon">▧</span><div><b>Здесь появятся ваши проекты</b><small>Создайте первый проект, чтобы начать работу.</small></div></div>`;
   $('#allProjects').innerHTML=markup;
 }
-function setPreview(project){
+function getEntry(files, name){
+  if(files[name]) return files[name];
+  const key=Object.keys(files).find(path=>path.split('/').pop()===name);
+  return key ? files[key] : '';
+}
+function makePreviewDocument(project){
   const files=project.files||{};
-  const hasHtml=files['index.html']||files.html||Object.keys(files).some(name=>name.split('/').pop()==='index.html');
-  if(!hasHtml){toast('Проект создан, но index.html не найден в ответе сервера.');return;}
+  let html=getEntry(files,'index.html')||getEntry(files,'html');
+  if(!html) return '';
+  const cssFiles=Object.entries(files).filter(([name])=>name.toLowerCase().endsWith('.css'));
+  const jsFiles=Object.entries(files).filter(([name])=>name.toLowerCase().endsWith('.js')&&!name.toLowerCase().includes('service-worker'));
+  let cssInserted=false,jsInserted=false;
+  for(const [name,content] of cssFiles){
+    const base=name.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const linkPattern=new RegExp("<link\\\\b(?=[^>]*href=[\\"'][^\\"']*"+base+"[\\"'])[^>]*>","i");
+    const style='<style>\\n'+content.replace(/<\\/style/gi,'<\\\\/style')+'\\n</style>';
+    if(linkPattern.test(html)){html=html.replace(linkPattern,style);cssInserted=true;}
+  }
+  if(!cssInserted&&cssFiles.length){
+    const style='<style>\\n'+cssFiles.map(([,content])=>content).join('\\n')+'\\n</style>';
+    html=/<\\/head>/i.test(html)?html.replace(/<\\/head>/i,style+'\\n</head>'):style+html;
+  }
+  for(const [name,content] of jsFiles){
+    const base=name.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const scriptPattern=new RegExp("<script\\\\b(?=[^>]*src=[\\"'][^\\"']*"+base+"[\\"'])[^>]*>\\\\s*</script>","i");
+    const script='<script>\\n'+content.replace(/<\\/script/gi,'<\\\\/script')+'\\n</script>';
+    if(scriptPattern.test(html)){html=html.replace(scriptPattern,script);jsInserted=true;}
+  }
+  if(!jsInserted&&jsFiles.length){
+    const script='<script>\\n'+jsFiles.map(([,content])=>content).join('\\n;\\n')+'\\n</script>';
+    html=/<\\/body>/i.test(html)?html.replace(/<\\/body>/i,script+'\\n</body>'):html+script;
+  }
+  return html;
+}
+function setPreview(project){
+  const html=makePreviewDocument(project);
+  if(!html){toast('В проекте нет index.html. Проверьте структуру файлов.');return;}
   const frame=$('#previewFrame');
   state.activePreview=project;
   frame.hidden=false;
   $('#previewPlaceholder').hidden=true;
-  frame.src='/preview/'+encodeURIComponent(project.id);
-  $('#previewStatus').textContent=project.name||'Проект готов';
+  $('#previewStatus').textContent='Загружаем предпросмотр…';
+  frame.onload=()=>{$('#previewStatus').textContent='Предпросмотр готов';};
+  frame.onerror=()=>{$('#previewStatus').textContent='Не удалось отобразить проект';};
+  frame.srcdoc=html;
   $('#openPreview').disabled=false;
+  $('#downloadProject').disabled=false;
+  renderProjectFiles(project);
+}
+function downloadFile(name, content){
+  const blob=new Blob([content],{type:'application/octet-stream'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=name.split('/').pop()||'file.txt';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function crc32(bytes){
+  let crc=-1;
+  for(const byte of bytes){crc^=byte;for(let k=0;k<8;k++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+  return (crc^-1)>>>0;
+}
+function zipFiles(files){
+  const encoder=new TextEncoder(), local=[], central=[];let offset=0;
+  for(const [name,content] of Object.entries(files)){
+    const filename=encoder.encode(name),data=encoder.encode(content),crc=crc32(data);
+    const head=new Uint8Array(30+filename.length),dv=new DataView(head.buffer);
+    dv.setUint32(0,0x04034b50,true);dv.setUint16(4,20,true);dv.setUint16(6,0x800,true);dv.setUint16(8,0,true);
+    dv.setUint32(14,crc,true);dv.setUint32(18,data.length,true);dv.setUint32(22,data.length,true);dv.setUint16(26,filename.length,true);head.set(filename,30);
+    local.push(head,data);
+    const dir=new Uint8Array(46+filename.length),dd=new DataView(dir.buffer);
+    dd.setUint32(0,0x02014b50,true);dd.setUint16(4,20,true);dd.setUint16(6,20,true);dd.setUint16(8,0x800,true);dd.setUint16(10,0,true);
+    dd.setUint32(16,crc,true);dd.setUint32(20,data.length,true);dd.setUint32(24,data.length,true);dd.setUint16(28,filename.length,true);dd.setUint32(42,offset,true);dir.set(filename,46);
+    central.push(dir);offset+=head.length+data.length;
+  }
+  const centralSize=central.reduce((n,x)=>n+x.length,0),end=new Uint8Array(22),ed=new DataView(end.buffer);
+  ed.setUint32(0,0x06054b50,true);ed.setUint16(8,central.length,true);ed.setUint16(10,central.length,true);ed.setUint32(12,centralSize,true);ed.setUint32(16,offset,true);
+  return new Blob([...local,...central,end],{type:'application/zip'});
+}
+function downloadProjectZip(project){
+  const files=project?.files||{};
+  if(!Object.keys(files).length){toast('В проекте пока нет файлов для скачивания.');return;}
+  const blob=zipFiles(files),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=(project.name||'nexus-project').replace(/[^a-z0-9а-яё_-]+/gi,'-')+'.zip';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+function renderProjectFiles(project){
+  const host=$('#projectFiles');if(!host)return;
+  const entries=Object.entries(project.files||{});
+  host.innerHTML=entries.length?entries.map(([name,content],i)=>'<div class="file-row"><span class="file-type">'+escapeHTML(name.split('.').pop().toUpperCase()||'FILE')+'</span><span class="file-name">'+escapeHTML(name)+'</span><button type="button" data-download-file="'+i+'">Скачать</button></div>').join(''):'<p class="files-empty">Файлы появятся после генерации проекта.</p>';
+  host.querySelectorAll('[data-download-file]').forEach(button=>button.addEventListener('click',()=>{
+    const [name,content]=entries[Number(button.dataset.downloadFile)];downloadFile(name,content);
+  }));
 }
 async function runProject(){
   const button=$('#createProject');
@@ -208,7 +288,15 @@ async function selectPlan(plan){
 function openProject(id){
   const project=state.projects.find(p=>p.id===id);
   if(!project)return;
-  setView('studio');setPreview(project);toast('Предпросмотр проекта открыт.');
+  setView('studio');
+  if(!project.files||!Object.keys(project.files).length){
+    fetch('/api/projects/'+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store'})
+      .then(r=>r.ok?r.json():Promise.reject(new Error('Не удалось загрузить файлы проекта')))
+      .then(data=>{Object.assign(project,data.project||{});setPreview(project);toast('Проект открыт.');})
+      .catch(error=>toast(error.message));
+    return;
+  }
+  setPreview(project);toast('Предпросмотр проекта открыт.');
 }
 
 $$('[data-view]').forEach(button=>button.addEventListener('click',()=>setView(button.dataset.view)));
@@ -240,11 +328,15 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('[data-open-project]');
   if(button)openProject(button.dataset.openProject);
 });
+$('#downloadProject').addEventListener('click',()=>{if(state.activePreview)downloadProjectZip(state.activePreview);});
 $('#openPreview').addEventListener('click',()=>{
   if(!state.activePreview?.id)return;
-  const url='/preview/'+encodeURIComponent(state.activePreview.id);
+  const html=makePreviewDocument(state.activePreview);
+  const blob=new Blob([html],{type:'text/html;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
   const tab=window.open(url,'_blank');
-  if(!tab) window.location.assign(url);
+  if(!tab){const a=document.createElement('a');a.href=url;a.target='_blank';a.click();}
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
 });
 $('#helpButton').addEventListener('click',()=>toast('NEXUS Studio: создайте проект через поле запроса. Для генерации нужен backend /api/studio/run.'));
 $('#profileButton').addEventListener('click',()=>setView('settings'));
