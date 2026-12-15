@@ -139,6 +139,7 @@ function setPreview(project){
   frame.onerror=()=>{$('#previewStatus').textContent='Не удалось отобразить проект';};
   frame.srcdoc=html;
   $('#openPreview').disabled=false;
+  $('#downloadProject').disabled=false;
   renderProjectFiles(project);
 }
 function downloadFile(name, content){
@@ -317,6 +318,7 @@ document.addEventListener('click',e=>{
   const button=e.target.closest('[data-open-project]');
   if(button)openProject(button.dataset.openProject);
 });
+$('#downloadProject').addEventListener('click',()=>{if(state.activePreview)downloadProjectZip(state.activePreview);});
 $('#openPreview').addEventListener('click',()=>{
   if(!state.activePreview?.id)return;
   const html=makePreviewDocument(state.activePreview);
