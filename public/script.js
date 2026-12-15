@@ -113,17 +113,28 @@ function makePreviewDocument(project){
   const files=project.files||{};
   let html=getEntry(files,'index.html')||getEntry(files,'html');
   if(!html) return '';
-  const css=Object.entries(files).filter(([name])=>name.toLowerCase().endsWith('.css')).map(([,value])=>value).join('\n\n');
-  const js=Object.entries(files).filter(([name])=>name.toLowerCase().endsWith('.js')&&!name.toLowerCase().includes('service-worker')).map(([,value])=>value).join('\n;\n');
-  if(css){
-    const style='<style>\\n'+css.replace(/<\\/style/gi,'<\\\\/style')+'\\n</style>';
-    if(/<\\/head>/i.test(html)) html=html.replace(/<\\/head>/i,style+'\\n</head>');
-    else html=style+html;
+  const cssFiles=Object.entries(files).filter(([name])=>name.toLowerCase().endsWith('.css'));
+  const jsFiles=Object.entries(files).filter(([name])=>name.toLowerCase().endsWith('.js')&&!name.toLowerCase().includes('service-worker'));
+  let cssInserted=false,jsInserted=false;
+  for(const [name,content] of cssFiles){
+    const base=name.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const linkPattern=new RegExp('<link\\b(?=[^>]*href=["\\'][^"\\']*'+base+'["\\'])[^>]*>','i');
+    const style='<style>\\n'+content.replace(/<\\/style/gi,'<\\\\/style')+'\\n</style>';
+    if(linkPattern.test(html)){html=html.replace(linkPattern,style);cssInserted=true;}
   }
-  if(js){
-    const script='<script>\\n'+js.replace(/<\\/script/gi,'<\\\\/script')+'\\n</script>';
-    if(/<\\/body>/i.test(html)) html=html.replace(/<\\/body>/i,script+'\\n</body>');
-    else html+=script;
+  if(!cssInserted&&cssFiles.length){
+    const style='<style>\\n'+cssFiles.map(([,content])=>content).join('\\n')+'\\n</style>';
+    html=/<\\/head>/i.test(html)?html.replace(/<\\/head>/i,style+'\\n</head>'):style+html;
+  }
+  for(const [name,content] of jsFiles){
+    const base=name.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const scriptPattern=new RegExp('<script\\b(?=[^>]*src=["\\'][^"\\']*'+base+'["\\'])[^>]*>\\s*</script>','i');
+    const script='<script>\\n'+content.replace(/<\\/script/gi,'<\\\\/script')+'\\n</script>';
+    if(scriptPattern.test(html)){html=html.replace(scriptPattern,script);jsInserted=true;}
+  }
+  if(!jsInserted&&jsFiles.length){
+    const script='<script>\\n'+jsFiles.map(([,content])=>content).join('\\n;\\n')+'\\n</script>';
+    html=/<\\/body>/i.test(html)?html.replace(/<\\/body>/i,script+'\\n</body>'):html+script;
   }
   return html;
 }
@@ -155,7 +166,6 @@ function crc32(bytes){
 }
 function zipFiles(files){
   const encoder=new TextEncoder(), local=[], central=[];let offset=0;
-  const put16=(v,n)=>{v.setUint16(n,arguments[2],true);};
   for(const [name,content] of Object.entries(files)){
     const filename=encoder.encode(name),data=encoder.encode(content),crc=crc32(data);
     const head=new Uint8Array(30+filename.length),dv=new DataView(head.buffer);
