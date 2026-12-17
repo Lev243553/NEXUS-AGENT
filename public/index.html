@@ -1,169 +1,149 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#070708">
-  <meta name="description" content="NEXUS AI Studio — пространство для создания цифровых продуктов с командой специализированных AI-агентов.">
-  <title>NEXUS AI Studio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050505">
+  <meta name="description" content="NEXUS — твой интеллектуальный чат">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <title>NEXUS</title>
 </head>
 <body>
-  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <button class="sidebar-close" id="sidebarClose" type="button" aria-label="Закрыть меню">×</button>
-      <a class="brand" href="#" aria-label="NEXUS AI Studio">
-        <span class="brand-symbol"><i></i><i></i><i></i></span>
-        <span>NEXUS<span class="brand-light"> STUDIO</span></span>
-      </a>
-      <button class="new-project" id="newProject"><span>＋</span> Новый проект <kbd>⌘ K</kbd></button>
-      <div class="side-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-      <nav class="side-nav">
-        <button class="nav-item active" data-view="studio"><span class="nav-icon">⌘</span> Студия</button>
-        <button class="nav-item" data-view="projects"><span class="nav-icon">▦</span> Мои проекты <span class="nav-count">3</span></button>
-        <button class="nav-item" data-view="agents"><span class="nav-icon">✳</span> Команда агентов</button>
-        <button class="nav-item" data-view="models"><span class="nav-icon">◈</span> Модели</button>
-      </nav>
-      <div class="side-caption side-caption-spaced">АККАУНТ</div>
-      <nav class="side-nav">
-        <button class="nav-item" data-view="billing"><span class="nav-icon">◇</span> Подписка</button>
-        <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span> Настройки</button>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="usage-mini">
-          <div class="usage-top"><span>Дневной лимит</span><strong id="sideUsage">0 / 2</strong></div>
-          <div class="usage-track"><span id="sideUsageBar"></span></div>
-          <small>Обновление лимита каждый день</small>
-        </div>
-        <button class="profile-button" id="profileButton">
-          <span class="avatar">N</span><span class="profile-meta"><b>Мой аккаунт</b><small id="profilePlan">START · Бесплатно</small></span><span class="more">···</span>
+  <div id="auth" class="auth-screen">
+    <div class="auth-card">
+      <svg class="brand-mark auth-mark" viewBox="0 0 120 120" aria-label="NEXUS">
+        <path d="M22 18h28v12H34v20H22zM70 18h28v32H86V30H70zM22 70h12v20h16v12H22zM86 70h12v32H70V90h16z" fill="white"/>
+        <path d="M46 42h12v12H46zM62 58h12v12H62zM46 74h12v12H46zM62 42h12v12H62z" fill="white"/>
+      </svg>
+      <div class="wordmark">NEXUS</div>
+      <h1>Войти в NEXUS</h1>
+      <form id="loginForm" class="login-form">
+        <label class="sr-only" for="loginEmail">Почта</label>
+        <input id="loginEmail" type="email" placeholder="Почта" autocomplete="email" required>
+        <label class="sr-only" for="loginPassword">Пароль NEXUS</label>
+        <input id="loginPassword" type="password" placeholder="Пароль NEXUS" autocomplete="current-password" minlength="4" required>
+        <p class="subtle auth-hint">Это локальный пароль приложения, не пароль от почты.</p>
+        <button class="primary-btn" type="submit">Войти</button>
+      </form>
+      <div class="or-line"><span>или</span></div>
+      <div class="oauth-row">
+        <button class="oauth-btn" id="yandexLogin" type="button" aria-label="Войти через Яндекс">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#FC3F1D" d="M18.5 3h-3.1C9.7 3 6.7 6.2 6.7 11c0 3.4 1.6 6 4.5 7.5L5 29h5.1l6.5-10.1h2V29h4.5V3h-4.6Zm0 12.1h-2.1c-3.3 0-5-1.4-5-4.2 0-2.9 1.6-4.4 4.8-4.4h2.3v8.6Z"/></svg>
+          <span>Яндекс</span>
+        </button>
+        <button class="oauth-btn" id="googleLogin" type="button" aria-label="Войти через Google">
+          <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/><path fill="#FF3D00" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"/><path fill="#4CAF50" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.3H5.8a20 20 0 0 0 0 17.8l6.8-5.3Z"/><path fill="#1976D2" d="M24 11.9c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15.1l6.8 5.3c1.6-4.9 6.1-8.5 11.4-8.5Z"/></svg>
+          <span>Google</span>
         </button>
       </div>
-    </aside>
-    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Закрыть меню"></button>
+      <p class="subtle auth-foot">Твои локальные чаты хранятся на этом устройстве.</p>
+    </div>
+  </div>
 
-    <main class="main">
-      <header class="topbar">
-        <button class="mobile-menu" id="mobileMenu" aria-label="Открыть меню">☰</button>
-        <div class="breadcrumb"><span>Рабочее пространство</span><b>/</b><strong id="crumbCurrent">Студия</strong></div>
-        <div class="top-actions">
-          <div class="connection"><span class="online-dot"></span> Система готова</div>
-          <button class="top-icon" id="helpButton" aria-label="Помощь">?</button>
-          <button class="upgrade-top" data-view="billing">Улучшить план <span>↗</span></button>
+  <div id="app" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head">
+        <div class="mini-brand"><span class="mini-mark">N</span><span>NEXUS</span></div>
+        <button class="icon-btn close-sidebar" id="closeSidebar" aria-label="Закрыть меню">×</button>
+      </div>
+      <nav class="side-nav">
+        <button class="nav-item" data-page="images"><span class="nav-symbol">▧</span>Изображения</button>
+        <button class="nav-item" data-page="library"><span class="nav-symbol">▤</span>Библиотека</button>
+        <button class="nav-item" data-page="settings"><span class="nav-symbol">⚙</span>Настроить</button>
+        <button class="nav-item" id="moreToggle"><span class="nav-symbol">···</span>Ещё <span class="chevron">⌄</span></button>
+        <div id="moreItems" class="more-items hidden">
+          <button class="nav-item sub-item" data-page="plugins">Плагины</button>
+          <button class="nav-item sub-item" data-page="scheduled">Запланировано</button>
         </div>
+      </nav>
+      <div class="history-head"><span>Чаты</span><button id="newChatSide" class="tiny-add" aria-label="Новый чат">＋</button></div>
+      <div id="chatHistory" class="chat-history"></div>
+      <div class="sidebar-bottom">
+        <div id="profileChip" class="profile-chip"><span class="avatar">N</span><span id="profileEmail">Профиль</span></div>
+        <button id="logoutBtn" class="logout-btn">Выйти</button>
+      </div>
+    </aside>
+    <div id="scrim" class="scrim"></div>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button id="menuBtn" class="round-btn" aria-label="Открыть меню"><span class="hamburger"><i></i><i></i></span></button>
+        <div id="topTitle" class="top-title">NEXUS</div>
+        <button id="chatMenuBtn" class="round-btn dots-btn" aria-label="Меню чата"><i></i><i></i><i></i></button>
       </header>
 
-      <section class="view active" id="view-studio">
-        <div class="welcome-row">
-          <div><div class="eyebrow"><span class="eyebrow-line"></span> ВАША AI-МАСТЕРСКАЯ</div>
-            <h1>Создаём <span>приложения вместе.</span></h1>
-            <p class="lead">Опишите идею. Два AI-агента спроектируют, разработают и проверят ваш продукт.</p>
+      <section id="chatPage" class="page chat-page">
+        <div id="welcome" class="welcome">
+          <div class="welcome-mark">N</div>
+          <h2>Чем займёмся?</h2>
+          <p>Идеи, код, исследования и творчество.</p>
+        </div>
+        <div id="messages" class="messages"></div>
+        <div class="composer-wrap">
+          <div id="attachmentPreview" class="attachment-preview"></div>
+          <div class="composer">
+            <button id="plusBtn" class="composer-icon" aria-label="Добавить">＋</button>
+            <textarea id="messageInput" rows="1" placeholder="Спросить NEXUS..." aria-label="Сообщение"></textarea>
+            <button id="micBtn" class="composer-icon" aria-label="Голосовой ввод">♩</button>
+            <button id="sendBtn" class="send-btn" aria-label="Отправить">↑</button>
           </div>
-          <div class="date-chip"><span class="date-spark">✳</span><span id="todayLabel">NEXUS AI · STUDIO</span></div>
-        </div>
-
-        <div class="studio-grid">
-          <div class="workspace-column">
-            <section class="prompt-card panel">
-              <div class="prompt-head"><div><span class="tiny-label">НОВЫЙ ПРОЕКТ</span><h2>Что будем создавать?</h2></div><span class="sparkle">✧</span></div>
-              <textarea id="projectPrompt" rows="4" placeholder="Например: создай минималистичный интернет-магазин кроссовок с каталогом, фильтрами и корзиной..."></textarea>
-              <div class="prompt-tools">
-                <div class="prompt-hints"><span class="hint-pill">⌘ Веб-сайт</span><span class="hint-pill">✦ Полный цикл</span><button class="hint-pill" id="attachBrief">＋ ТЗ / файл</button></div>
-                <button class="create-button" id="createProject" type="button"><span>Запустить команду</span><b>↗</b></button>
-              </div>
-              <input type="file" id="briefFile" hidden>
-              <div class="prompt-foot"><span>↳ Один запрос запускает всю команду агентов</span><span id="requestCounter">Осталось 2 из 2</span></div>
-            </section>
-
-            <section class="team-panel panel">
-              <div class="section-top"><div><span class="tiny-label">MULTI-AGENT ENGINE</span><h2>Ваша команда</h2></div><button class="text-button" data-view="agents">Все агенты <span>↗</span></button></div>
-              <div class="agent-grid" id="agentPreview">
-                <article class="agent-card"><span class="agent-avatar director">⌘</span><div class="agent-info"><b>Builder</b><small>Архитектура и разработка</small></div><span class="agent-state idle">Ожидает</span></article>
-                <article class="agent-card"><span class="agent-avatar coder">✓</span><div class="agent-info"><b>Reviewer</b><small>Проверка и исправление</small></div><span class="agent-state idle">Ожидает</span></article>
-              </div>
-              <div class="team-foot"><span><i class="online-dot"></i> <b id="teamCount">2 агента</b> доступны на START</span><button class="subtle-button" data-view="billing">Открыть больше <span>→</span></button></div>
-            </section>
-
-            <section class="activity-panel panel">
-              <div class="section-top"><div><span class="tiny-label">WORKSPACE</span><h2>Последние проекты</h2></div><button class="text-button" data-view="projects">Все проекты <span>↗</span></button></div>
-              <div class="project-list" id="recentProjects">
-                <div class="empty-project"><span class="empty-icon">▧</span><div><b>Здесь появятся ваши проекты</b><small>Создайте первый проект, чтобы начать работу.</small></div></div>
-              </div>
-            </section>
-          </div>
-
-          <aside class="right-column">
-            <section class="plan-card">
-              <div class="plan-card-top"><span class="tiny-label">ВАШ ТАРИФ</span><span class="plan-status"><i></i> Активен</span></div>
-              <div class="plan-name-row"><h3 id="currentPlanName">START</h3><span class="plan-glyph">✧</span></div>
-              <p id="planDescription">Всё необходимое, чтобы начать создавать.</p>
-              <div class="plan-metrics"><div><strong id="remainingCount">2</strong><small>запроса осталось</small></div><div><strong id="agentCount">3</strong><small>AI-агента</small></div></div>
-              <div class="plan-progress"><span id="mainUsageBar"></span></div>
-              <button class="plan-upgrade" data-view="billing">Сравнить тарифы <span>↗</span></button>
-            </section>
-
-            <section class="preview-card panel">
-              <div class="section-top"><div><span class="tiny-label">LIVE PREVIEW</span><h2>Предпросмотр</h2></div><span class="preview-live"><i></i> LIVE</span></div>
-              <div class="preview-window">
-                <div class="browser-bar"><span></span><span></span><span></span><div>nexus-preview.local</div></div>
-                <div class="preview-placeholder" id="previewPlaceholder">
-                  <div class="preview-orbit"><span>✳</span></div>
-                  <b>Ваш проект оживёт здесь</b><small>После генерации появится интерактивный предпросмотр.</small>
-                </div>
-                <iframe id="previewFrame" title="Предпросмотр проекта" sandbox="allow-scripts allow-forms" hidden></iframe>
-              </div>
-              <div class="preview-footer"><span id="previewStatus">Ожидает проект</span><button id="openPreview" disabled>Открыть ↗</button></div>
-              <div class="project-file-tools">
-                <div><b>Файлы проекта</b><small>Скачивайте файлы отдельно или одним архивом.</small></div>
-                <button id="downloadProject" type="button" disabled>Скачать ZIP ↓</button>
-              </div>
-              <div class="project-files" id="projectFiles"><p class="files-empty">После создания проекта здесь появятся его файлы.</p></div>
-            </section>
-
-            <section class="tip-card"><span class="tip-icon">✦</span><div><b>Идея дня</b><p>Чем конкретнее задача, тем точнее команда распределит работу между агентами.</p></div></section>
-          </aside>
+          <div class="composer-note">NEXUS может ошибаться. Проверяй важную информацию.</div>
         </div>
       </section>
 
-      <section class="view" id="view-projects">
-        <div class="page-heading"><div class="eyebrow">ВАША БИБЛИОТЕКА</div><h1>Мои проекты</h1><p>Все созданные проекты в одном месте.</p></div>
-        <div class="panel page-panel"><div class="project-list" id="allProjects"><div class="empty-project"><span class="empty-icon">▧</span><div><b>Пока нет проектов</b><small>Запустите создание проекта в Студии.</small></div></div></div></div>
+      <section id="imagesPage" class="page secondary-page hidden">
+        <div class="page-heading"><button class="back-btn" data-back>←</button><h1>Изображения</h1></div>
+        <div class="image-workspace"><div class="image-empty"><div class="image-glyph">▧</div><h2>Создай изображение</h2><p>Опиши идею, и NEXUS подготовит запрос.</p><span class="subtle">Генерация изображений появится после подключения отдельной image-модели.</span></div></div>
+        <div class="image-composer"><textarea id="imagePrompt" rows="2" placeholder="Опиши изображение..."></textarea><button id="imagePromptBtn" class="send-btn">↑</button></div>
       </section>
 
-      <section class="view" id="view-agents">
-        <div class="page-heading"><div class="eyebrow">СПЕЦИАЛИСТЫ NEXUS</div><h1>Команда агентов</h1><p>Два агента работают вместе: создают проект и проверяют результат.</p></div>
-        <div class="agent-directory" id="agentDirectory"></div>
+      <section id="libraryPage" class="page secondary-page hidden">
+        <div class="page-heading"><button class="back-btn" data-back>←</button><h1>Библиотека</h1></div>
+        <div class="library-toolbar"><p>Файлы, созданные или добавленные в этом браузере.</p><label class="upload-btn">＋ Добавить файлы<input id="libraryUpload" type="file" multiple hidden></label></div>
+        <div id="libraryList" class="library-grid"></div>
       </section>
 
-      <section class="view" id="view-models">
-        <div class="page-heading"><div class="eyebrow">MODEL ROUTER</div><h1>Библиотека моделей</h1><p>Каждой задаче назначается подходящая модель. Доступность проверяется на сервере.</p></div>
-        <div class="model-notice">Модели ниже являются рекомендуемыми назначениями. Перед запуском сервер должен подтвердить их точные ID в CLODEx.</div>
-        <div class="model-grid" id="modelDirectory"></div>
-      </section>
-
-      <section class="view" id="view-billing">
-        <div class="page-heading centered"><div class="eyebrow">NEXUS MEMBERSHIP</div><h1>Выберите свой <span>уровень.</span></h1><p>Больше агентов. Сильнее модели. Больше возможностей.</p></div>
-        <div class="billing-grid" id="billingGrid">
-          <article class="billing-card" data-plan="start"><div class="billing-top"><span>01 / ESSENTIAL</span><span class="billing-mark">○</span></div><h2>START</h2><p>Начните воплощать идеи.</p><div class="billing-price">Бесплатно</div><div class="billing-limit"><b>2</b><span>запроса в день</span></div><ul><li>2 AI-агента</li><li>Gemini 3.1 Flash Lite</li><li>Создание веб-проектов</li><li>Предпросмотр результата</li></ul><button class="billing-button" data-select-plan="start">Ваш текущий план</button></article>
-          <article class="billing-card featured" data-plan="go"><div class="featured-label">ПОПУЛЯРНЫЙ ВЫБОР</div><div class="billing-top"><span>02 / ADVANCED</span><span class="billing-mark">◈</span></div><h2>GO</h2><p>Для тех, кто создаёт серьёзно.</p><div class="billing-price">399 ₽ <small>за 30 дней · ручное продление</small></div><div class="billing-limit"><b>5</b><span>запросов в день</span></div><ul><li>2 AI-агента</li><li>Модели для кода и дизайна</li><li>Проверка и исправление</li><li>Расширенный предпросмотр</li></ul><button class="billing-button primary" data-select-plan="go">Оформить GO · 399 ₽</button></article>
-          <article class="billing-card" data-plan="max"><div class="billing-top"><span>03 / ULTIMATE</span><span class="billing-mark">✧</span></div><h2>MAX</h2><p>Максимальная мощность NEXUS.</p><div class="billing-price">899 ₽ <small>за 30 дней · ручное продление</small></div><div class="billing-limit"><b>10</b><span>запросов в день</span></div><ul><li>2 AI-агента</li><li>Gemini 3.1 Flash Lite через CLODEx</li><li>Проверка кода тестером</li><li>Исправление ошибок и недочётов</li></ul><button class="billing-button" data-select-plan="max">Оформить MAX · 899 ₽</button></article>
+      <section id="settingsPage" class="page secondary-page hidden">
+        <div class="page-heading"><button class="back-btn" data-back>←</button><h1>Настроить</h1></div>
+        <div class="settings-list">
+          <button class="settings-card" data-setting="plugins"><span>▦</span><div><b>Плагины</b><small>Каталог и доступные интеграции</small></div><i>›</i></button>
+          <button class="settings-card" data-setting="memory"><span>◉</span><div><b>Память</b><small>Заметки NEXUS и экспорт TXT</small></div><i>›</i></button>
+          <button class="settings-card" data-setting="personality"><span>✧</span><div><b>Характер</b><small>Стиль общения и инструкции</small></div><i>›</i></button>
+          <button class="settings-card" data-setting="passwords"><span>⌑</span><div><b>Пароли</b><small>Безопасность локального профиля</small></div><i>›</i></button>
+          <button class="settings-card" data-setting="skills"><span>⌘</span><div><b>Навыки</b><small>Управление файлами .nsc</small></div><i>›</i></button>
+          <button class="settings-card" data-setting="models"><span>◇</span><div><b>Модели</b><small>Выбор модели CLODEx</small></div><i>›</i></button>
         </div>
-        <p class="billing-disclaimer">Оплата через Grosh. GO и MAX дают доступ на 30 дней после подтверждения платежа. Продление выполняется вручную. START бесплатный.</p>
+        <div id="settingsDetail" class="settings-detail hidden"></div>
       </section>
 
-      <section class="view" id="view-settings">
-        <div class="page-heading"><div class="eyebrow">PREFERENCES</div><h1>Настройки</h1><p>Параметры рабочего пространства NEXUS.</p></div>
-        <div class="panel settings-panel"><div class="setting-row"><div><b>Подключение API</b><small>Ключ CLODEx должен храниться только на сервере.</small></div><span class="setting-tag">SERVER SIDE</span></div><div class="setting-row"><div><b>Тема интерфейса</b><small>Премиальная тёмная тема.</small></div><span class="setting-tag">DARK</span></div><div class="setting-row"><div><b>Версия приложения</b><small>Подготовлено для будущей Android WebView-оболочки.</small></div><span class="setting-tag">WEB 2.0</span></div></div>
+      <section id="pluginsPage" class="page secondary-page hidden">
+        <div class="page-heading"><button class="back-btn" data-back>←</button><h1>Плагины</h1></div>
+        <p class="subtle page-intro">Каталог идей интеграций. Плагин становится активным только после подключения реального сервиса.</p>
+        <input id="pluginSearch" class="search-input" placeholder="Найти плагин...">
+        <div id="pluginList" class="plugin-grid"></div>
       </section>
 
-      <div class="toast" id="toast" role="status"></div>
-      <div class="run-overlay" id="runOverlay"><div class="run-modal"><div class="run-spinner"></div><span class="tiny-label">NEXUS ENGINE</span><h3>Команда приступила к работе</h3><p id="runMessage">Распределяем задачи между агентами...</p><div class="run-progress"><span></span></div><small>Не закрывайте страницу во время выполнения.</small></div></div>
+      <section id="scheduledPage" class="page secondary-page hidden">
+        <div class="page-heading"><button class="back-btn" data-back>←</button><h1>Запланировано</h1></div>
+        <div class="empty-card"><span>◷</span><h2>Пока ничего не запланировано</h2><p>Планировщик появится после подключения серверного хранилища и фоновых задач.</p></div>
+      </section>
     </main>
+
+    <div id="plusMenu" class="popup-menu plus-menu hidden">
+      <button data-plus="camera">▣ Камера</button>
+      <button data-plus="photo">▧ Фото</button>
+      <button data-plus="files">▤ Файлы</button>
+      <button data-plus="plugins">▦ Плагины</button>
+      <button data-plus="think">✧ Размышлять глубже</button>
+    </div>
+    <input id="chatFiles" type="file" multiple hidden>
+    <div id="chatContextMenu" class="context-menu hidden">
+      <button data-action="share">Поделиться</button><button data-action="pin">Закрепить</button><button data-action="protect">Защитить чат</button><button data-action="project">Добавить в проект</button><button data-action="plugins">Плагины</button><button data-action="files">Загруженные файлы</button><button data-action="find">Найти в чате</button><button data-action="home">Добавить на главный экран</button><button data-action="archive">Архивировать</button><button class="danger" data-action="delete">Удалить</button>
+    </div>
+    <div id="toast" class="toast"></div>
   </div>
-  <script src="script.js?v=3"></script>
+  <script src="/app.js" defer></script>
 </body>
 </html>
