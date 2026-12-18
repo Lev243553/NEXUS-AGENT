@@ -11,6 +11,10 @@ services:
         value: 20
       - key: CLODEX_API_KEY
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: CLODEX_BASE_URL
         value: https://clodex.xyz/v1
       - key: CLODEX_MODEL
