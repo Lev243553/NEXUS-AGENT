@@ -31,7 +31,8 @@ const pluginNames = [
 "Домашняя автоматизация","Умный дом","Список покупок","Рецепты","Фитнес-планер","Трекер привычек","Бюджет","Финансовые таблицы","Путешествия","Бронирования",
 "RSS-лента","Новости","Мониторинг сайтов","Мониторинг цен","Проверка ссылок","QR-коды","Генератор паролей","Шифрование файлов","Экспорт TXT","Импорт заметок"
 ];
-const pluginCatalog = pluginNames.map((name, i) => ({ id: "nexus-" + (i+1), name, description: "Интеграция каталога. Для работы требуется подключить соответствующий сервис.", connected: false }));
+const enabledPlugins = new Set(store.get("enabledPlugins", []));
+const pluginCatalog = pluginNames.map((name, i) => ({ id: "nexus-" + (i+1), name, description: "Внутренний режим-подсказка для NEXUS. Внешний сервис не подключается автоматически.", connected: enabledPlugins.has("nexus-" + (i+1)) }));
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
 function toast(message) { const el=$("#toast"); el.textContent=message; el.classList.add("show"); clearTimeout(toast.timer); toast.timer=setTimeout(()=>el.classList.remove("show"),2400); }
 function activeChat() { return state.chats.find(c=>c.id===state.activeId); }
@@ -69,7 +70,17 @@ function renderLibrary() {
 }
 function renderPlugins(filter="") {
   const box=$("#pluginList");box.innerHTML="";
-  pluginCatalog.filter(p=>p.name.toLowerCase().includes(filter.toLowerCase())).forEach(p=>{const card=document.createElement("div");card.className="plugin-card";const top=document.createElement("div");top.className="plugin-top";const b=document.createElement("b");b.textContent=p.name;const status=document.createElement("small");status.textContent="Каталог";top.append(b,status);const desc=document.createElement("small");desc.textContent=p.description;const btn=document.createElement("button");btn.textContent="Требуется подключение";btn.disabled=true;card.append(top,desc,btn);box.append(card);});
+  pluginCatalog.filter(p=>p.name.toLowerCase().includes(filter.toLowerCase())).forEach(p=>{
+    const card=document.createElement("div");card.className="plugin-card";
+    const top=document.createElement("div");top.className="plugin-top";
+    const b=document.createElement("b");b.textContent=p.name;
+    const status=document.createElement("small");status.textContent=p.connected?"Включён":"Выключен";status.className=p.connected?"plugin-on":"";
+    top.append(b,status);
+    const desc=document.createElement("small");desc.textContent=p.description;
+    const btn=document.createElement("button");btn.type="button";btn.textContent=p.connected?"Отключить":"Включить";btn.className=p.connected?"plugin-enabled":"";
+    btn.onclick=()=>{p.connected=!p.connected;if(p.connected)enabledPlugins.add(p.id);else enabledPlugins.delete(p.id);store.set("enabledPlugins",[...enabledPlugins]);renderPlugins($("#pluginSearch")?.value||"");toast(p.name+(p.connected?" включён для контекста NEXUS":" отключён"));};
+    card.append(top,desc,btn);box.append(card);
+  });
 }
 function closeMenus() { $("#plusMenu").classList.add("hidden");$("#chatContextMenu").classList.add("hidden"); }
 function closeSidebar() { $("#sidebar").classList.remove("open");$("#scrim").classList.remove("show"); }
@@ -99,7 +110,7 @@ async function sendMessage(textOverride) {
   const userText=text+(attachmentNames.length?"\n\nФайлы: "+attachmentNames.join(", "):"");
   chat.messages.push({role:"user",content:userText});if(chat.title==="Новый чат")chat.title=text.slice(0,38)||"Вложения";input.value="";input.style.height="auto";state.attachments=[];$("#attachmentPreview").innerHTML="";saveChats();renderMessages();
   const assistant={role:"assistant",content:""};chat.messages.push(assistant);renderMessages();
-  const messages=[{role:"system",content:"Ты NEXUS, полезный ИИ-ассистент. Отвечай на русском, если пользователь пишет по-русски. Стиль общения: "+state.personality+"\nПамять пользователя (локальные заметки): "+state.memory+"\nНавыки: "+state.skills.map(s=>s.name+": "+s.body).join("\n")} ,...chat.messages.map(m=>({role:m.role,content:m.content}))];
+  const messages=[{role:"system",content:"Ты NEXUS, полезный ИИ-ассистент. Отвечай на русском, если пользователь пишет по-русски. Стиль общения: "+state.personality+"\nПамять пользователя (локальные заметки): "+state.memory+"\nНавыки: "+state.skills.map(s=>s.name+": "+s.body).join("\n")+"\nВключённые режимы NEXUS: "+pluginCatalog.filter(p=>p.connected).map(p=>p.name).join(", ")} ,...chat.messages.map(m=>({role:m.role,content:m.content}))];
   const body=$("#messages").lastElementChild?.lastElementChild;
   try{
     const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages,model:state.model||undefined,stream:true})});
@@ -112,7 +123,11 @@ async function sendMessage(textOverride) {
   saveChats();renderMessages();
 }
 async function hashPassword(value){const bytes=new TextEncoder().encode(value);const hash=await crypto.subtle.digest("SHA-256",bytes);return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,"0")).join("");}
-$("#loginForm").addEventListener("submit",async e=>{e.preventDefault();const email=$("#loginEmail").value.trim(),password=$("#loginPassword").value;if(password.length<4)return toast("Пароль должен содержать минимум 4 символа");const old=store.get("loginHash",null);const hash=await hashPassword(password);if(old&&old!==hash)return toast("Неверный локальный пароль");store.set("loginHash",hash);store.set("email",email);state.email=email;$("#auth").classList.add("hidden");$("#app").classList.remove("hidden");$("#profileEmail").textContent=email;renderHistory();if(!state.activeId)newChat();else renderMessages();});
+let authMode="login",codeSent=false;
+function enterApp(email,password){return hashPassword(password).then(hash=>{store.set("loginHash",hash);store.set("email",email);state.email=email;$("#auth").classList.add("hidden");$("#app").classList.remove("hidden");$("#profileEmail").textContent=email;renderHistory();if(!state.activeId)newChat();else renderMessages();});}
+$("#registerToggle").onclick=()=>{authMode=authMode==="login"?"register":"login";codeSent=false;$("#authTitle").textContent=authMode==="register"?"Создать аккаунт":"Войти в NEXUS";$("#loginPassword").placeholder=authMode==="register"?"Создай пароль NEXUS":"Пароль NEXUS";$("#authSubmit").textContent=authMode==="register"?"Подтвердить и создать":"Войти";$("#registerToggle").textContent=authMode==="register"?"Уже есть аккаунт? Войти":"Создать аккаунт";$("#sendCodeBtn").classList.toggle("hidden",authMode!=="register");$("#verificationCode").classList.add("hidden");$("#authHint").textContent=authMode==="register"?"На почту придёт код подтверждения. Пароль от почты не нужен.":"Это локальный пароль приложения, не пароль от почты.";};
+$("#sendCodeBtn").onclick=async()=>{const email=$("#loginEmail").value.trim();if(!email)return toast("Сначала введи почту");try{const r=await fetch("/api/auth/send-code",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось отправить код");codeSent=true;$("#verificationCode").classList.remove("hidden");toast("Код отправлен на "+email);}catch(e){toast(e.message);}};
+$("#loginForm").addEventListener("submit",async e=>{e.preventDefault();const email=$("#loginEmail").value.trim(),password=$("#loginPassword").value;if(password.length<8)return toast("Пароль NEXUS должен содержать минимум 8 символов");if(authMode==="register"){if(!codeSent)return toast("Сначала отправь код на почту");const code=$("#verificationCode").value.trim();if(!/^\\d{6}$/.test(code))return toast("Введи шестизначный код");try{const r=await fetch("/api/auth/verify-code",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,code})});const d=await r.json();if(!r.ok||!d.verified)throw Error(d.error||"Неверный или просроченный код");await enterApp(email,password);toast("Почта подтверждена");}catch(err){toast(err.message);}return;}const old=store.get("loginHash",null),hash=await hashPassword(password);if(old&&old!==hash)return toast("Неверный локальный пароль");await enterApp(email,password);});
 function signInProvider(name){toast(name+" OAuth пока не настроен на сервере");}
 $("#googleLogin").onclick=()=>signInProvider("Google");$("#yandexLogin").onclick=()=>signInProvider("Яндекс");
 $("#menuBtn").onclick=openSidebar;$("#closeSidebar").onclick=closeSidebar;$("#scrim").onclick=closeSidebar;
@@ -132,7 +147,9 @@ $$("[data-setting]").forEach(b=>b.onclick=()=>renderSettingsDetail(b.dataset.set
 $("#libraryUpload").onchange=e=>{[...e.target.files].forEach(f=>state.library.unshift({name:f.name,kind:"Загружен",date:Date.now(),size:f.size}));store.set("library",state.library);renderLibrary();e.target.value="";};
 $("#pluginSearch").oninput=e=>renderPlugins(e.target.value);
 $("#imagePromptBtn").onclick=()=>{const p=$("#imagePrompt").value.trim();if(p){toast("Промпт сохранён. Подключи image-модель для генерации.");state.library.unshift({name:"image-prompt.txt",kind:"Промпт изображения",date:Date.now(),prompt:p});store.set("library",state.library);}};
-$("#micBtn").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return toast("Голосовой ввод не поддерживается этим браузером");const rec=new SR();rec.lang="ru-RU";rec.onresult=e=>{$("#messageInput").value+=e.results[0][0].transcript;};rec.start();};
+let micRecognition=null,micActive=false;
+function setMicActive(active){micActive=active;const b=$("#micBtn");b.classList.toggle("mic-active",active);b.setAttribute("aria-pressed",String(active));b.setAttribute("aria-label",active?"Остановить голосовой ввод":"Включить голосовой ввод");b.title=active?"Остановить запись":"Голосовой ввод";}
+$("#micBtn").onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast("Голосовой ввод не поддерживается этим браузером");return;}if(micActive&&micRecognition){micRecognition.stop();setMicActive(false);return;}try{micRecognition=new SR();micRecognition.lang="ru-RU";micRecognition.continuous=true;micRecognition.interimResults=true;micRecognition.onresult=e=>{let finalText="";for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal)finalText+=e.results[i][0].transcript;}if(finalText){const input=$("#messageInput");input.value+=(input.value?" ":"")+finalText;input.dispatchEvent(new Event("input"));}};micRecognition.onerror=e=>{setMicActive(false);if(e.error!=="no-speech"&&e.error!=="aborted")toast("Ошибка микрофона: "+e.error);};micRecognition.onend=()=>{micRecognition=null;setMicActive(false);};micRecognition.start();setMicActive(true);}catch(e){setMicActive(false);toast("Не удалось включить микрофон: "+e.message);}};
 document.addEventListener("click",e=>{if(!e.target.closest("#plusMenu")&&!e.target.closest("#plusBtn"))$("#plusMenu").classList.add("hidden");if(!e.target.closest("#chatContextMenu")&&!e.target.closest("#chatMenuBtn"))$("#chatContextMenu").classList.add("hidden");});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
 if(state.email){$("#loginEmail").value=state.email;}
