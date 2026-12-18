@@ -18,14 +18,17 @@
         <path d="M46 42h12v12H46zM62 58h12v12H62zM46 74h12v12H46zM62 42h12v12H62z" fill="white"/>
       </svg>
       <div class="wordmark">NEXUS</div>
-      <h1>Войти в NEXUS</h1>
+      <h1 id="authTitle">Войти в NEXUS</h1>
       <form id="loginForm" class="login-form">
         <label class="sr-only" for="loginEmail">Почта</label>
         <input id="loginEmail" type="email" placeholder="Почта" autocomplete="email" required>
         <label class="sr-only" for="loginPassword">Пароль NEXUS</label>
         <input id="loginPassword" type="password" placeholder="Пароль NEXUS" autocomplete="current-password" minlength="4" required>
-        <p class="subtle auth-hint">Это локальный пароль приложения, не пароль от почты.</p>
-        <button class="primary-btn" type="submit">Войти</button>
+        <p id="authHint" class="subtle auth-hint">Это локальный пароль приложения, не пароль от почты.</p>
+        <input id="verificationCode" class="hidden" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="Код из письма" autocomplete="one-time-code">
+        <button id="sendCodeBtn" class="outline-btn hidden" type="button">Отправить код на почту</button>
+        <button id="authSubmit" class="primary-btn" type="submit">Войти</button>
+        <button id="registerToggle" class="auth-switch" type="button">Создать аккаунт</button>
       </form>
       <div class="or-line"><span>или</span></div>
       <div class="oauth-row">
@@ -49,9 +52,9 @@
         <button class="icon-btn close-sidebar" id="closeSidebar" aria-label="Закрыть меню">×</button>
       </div>
       <nav class="side-nav">
-        <button class="nav-item" data-page="images"><span class="nav-symbol">▧</span>Изображения</button>
-        <button class="nav-item" data-page="library"><span class="nav-symbol">▤</span>Библиотека</button>
-        <button class="nav-item" data-page="settings"><span class="nav-symbol">⚙</span>Настроить</button>
+        <button class="nav-item" data-page="images"><span class="nav-symbol"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>Изображения</button>
+        <button class="nav-item" data-page="library"><span class="nav-symbol"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v5h4M9 13h7M9 17h7"/></svg></span>Библиотека</button>
+        <button class="nav-item" data-page="settings"><span class="nav-symbol"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4L7.3 15a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 2Z"/></svg></span>Настроить</button>
         <button class="nav-item" id="moreToggle"><span class="nav-symbol">···</span>Ещё <span class="chevron">⌄</span></button>
         <div id="moreItems" class="more-items hidden">
           <button class="nav-item sub-item" data-page="plugins">Плагины</button>
@@ -86,7 +89,7 @@
           <div class="composer">
             <button id="plusBtn" class="composer-icon" aria-label="Добавить">＋</button>
             <textarea id="messageInput" rows="1" placeholder="Спросить NEXUS..." aria-label="Сообщение"></textarea>
-            <button id="micBtn" class="composer-icon" aria-label="Голосовой ввод">♩</button>
+            <button id="micBtn" class="composer-icon mic-button" aria-label="Включить голосовой ввод" aria-pressed="false" title="Голосовой ввод"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6"></path></svg></button>
             <button id="sendBtn" class="send-btn" aria-label="Отправить">↑</button>
           </div>
           <div class="composer-note">NEXUS может ошибаться. Проверяй важную информацию.</div>
