@@ -2,6 +2,7 @@ import express from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import path from "node:path";
+import { randomInt, createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,32 @@ app.use(helmet({
 }));
 app.use(express.json({ limit: "8mb" }));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 45, standardHeaders: "draft-7", legacyHeaders: false }));
+
+
+const verificationCodes = new Map();
+app.post("/api/auth/send-code", async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ error: "Проверь адрес почты." });
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return res.status(503).json({ error: "Почтовая отправка не настроена. Добавь RESEND_API_KEY и EMAIL_FROM в Render Environment." });
+  const code = String(randomInt(100000, 1000000));
+  try {
+    const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [email], subject: "Код подтверждения NEXUS", text: `Твой код подтверждения NEXUS: ${code}. Он действует 10 минут. Если ты не запрашивал код, просто проигнорируй письмо.` }), signal: AbortSignal.timeout(15000) });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return res.status(502).json({ error: data.message || "Почтовый сервис не смог отправить письмо." });
+    verificationCodes.set(email, { hash: createHash("sha256").update(code).digest("hex"), expires: Date.now() + 10 * 60 * 1000 });
+    res.json({ sent: true });
+  } catch (error) { res.status(502).json({ error: "Ошибка отправки письма: " + error.message }); }
+});
+app.post("/api/auth/verify-code", (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const code = String(req.body?.code || "").trim();
+  const saved = verificationCodes.get(email);
+  if (!saved || saved.expires < Date.now()) { verificationCodes.delete(email); return res.status(400).json({ verified: false, error: "Код истёк. Запроси новый." }); }
+  const hash = createHash("sha256").update(code).digest("hex");
+  if (hash !== saved.hash) return res.status(400).json({ verified: false, error: "Неверный код." });
+  verificationCodes.delete(email);
+  res.json({ verified: true });
+});
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true, app: "NEXUS", version: "3.0.0", providerConfigured: Boolean(process.env.CLODEX_API_KEY),
