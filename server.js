@@ -86,7 +86,7 @@ app.post("/api/chat", async (req, res) => {
   }));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 120000);
-  req.on("close", () => { if (!res.writableEnded) controller.abort(); });
+  res.on("close", () => { if (!res.writableEnded) controller.abort(); });
   try {
     const upstream = await fetch(`${BASE}/chat/completions`, {
       method: "POST",
