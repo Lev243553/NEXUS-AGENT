@@ -24,32 +24,48 @@ NEXUS AI PRO — модульная AI-платформа с собственн�
 
 ## 02. Общие идентификаторы и типы
 
-Единый словарь: `userId`, `publicId`, `requestId`, `messageId`, `conversationId`, `projectId`, `versionId`, `version`, `operationId`, `reservationId`, `subscriptionId`, `createdAt`, `updatedAt`. Временные метки — UTC ISO 8601.
+Единый словарь: `userId`, `publicId`, `requestId`, `messageId`, `conversationId`, `projectId`, `versionId`, `version`, `operationId`, `reservationId`, `subscriptionId`, `createdAt`, `updatedAt`. Временные метки — UTC ISO 8601 с суффиксом `Z`; формат валидируется на границах API и repository, поскольку тип `string` сам по себе формат не гарантирует.
 
 ### Публичный и внутренний каталог моделей
 
 `PublicModelInfo` содержит только публичное представление NEXUS: публичный идентификатор, отображаемые название/описание и публично допустимые capability. Он не содержит `providerId`, `providerModelId`, секреты, внутренние тарифы и служебные сведения. `capabilities` означает потенциальную возможность, а не гарантию допуска к вызову в текущем релизе.
 
-Внутренний `ModelCatalogEntry` хранит provider mapping, биллинг и серверные флаги. Его расширенный контракт:
+Публичный DTO и внутренняя запись каталога — независимые контракты. Внутренний `ModelCatalogEntry` **не наследует** `PublicModelInfo`. Публичный capability и внутренний capability имеют совместимые значения, но разделены именами типов. Внутренняя запись хранит provider mapping, биллинг и серверные флаги:
 
 ```ts
-export type CatalogCapability =
+export type PublicModelCapability =
   | 'chat'
   | 'site-builder'
   | 'image-generation';
 
-export interface ModelCatalogEntry extends PublicModelInfo {
+export type InternalModelCapability = PublicModelCapability;
+
+export interface PublicModelInfo {
+  publicId: string;
+  name: string;
+  description?: string;
+  capabilities: PublicModelCapability[];
+}
+
+export interface ModelCatalogEntry {
+  publicId: string;
+  name: string;
+  description?: string;
+  capabilities: InternalModelCapability[];
   providerId: string;
   providerModelId: string;
+  enabled: boolean;
   billingMode: 'token' | 'per_request';
   inputPricePer1M?: number;
   outputPricePer1M?: number;
   cachePricePer1M?: number;
-  currency: string;
-  capabilities: CatalogCapability[];
-  enabled: boolean;
+  currency?: string;
+  pricingSource?: string;
+  lastSyncedAt?: string;
 }
 ```
+
+Публичный ответ строится через явный allowlist mapper `toPublicModelInfo(entry)`; запрещено использовать spread всей внутренней записи. В публичный DTO не попадают provider IDs, credentials, внутренние цены, currency, pricingSource, lastSyncedAt и enabled. `capabilities` описывает потенциальную способность, но не runtime-допуск. Допуск проверяется сервером до SSE start по enabled, доступности ключа/канала, capability, endpoint/protocol и release allowlist. Базовый DTO не содержит `releaseAvailable`: решение о допуске остаётся серверным.
 
 Отсутствующее ценовое значение означает неизвестную цену, а не ноль.
 
@@ -99,11 +115,54 @@ export interface ActualUsage {
 
 Наличие модели в `GET /v1/models` и наличие capability сами по себе не гарантируют успешный вызов. Неявная подмена модели запрещена. Ошибки до начала SSE возвращаются обычным HTTP `APIError`.
 
-### NEXUS SSE contract
+### NEXUS SSE contract (AUD-04)
 
-События: `start`, `delta`, `done`, `error`. Каждое событие связано с `requestId`; delta содержит `messageId` и монотонный `sequence`, начинающийся с 1. После terminal event новые события не отправляются.
+Поток NEXUS → клиент (`text/event-stream`) независим от upstream-потока provider → NEXUS. Для успешного HTTP SSE-ответа порядок событий: ровно один `start`, ноль или более `delta`, затем ровно одно терминальное событие — `done` либо `error`. После terminal event новые события запрещены. Ошибки до отправки `start` возвращаются обычным HTTP `APIError`; после `start` — только terminal SSE `error`, если клиентское соединение ещё открыто.
 
-`done` разрешён только после успешного сохранения завершённого assistant message. Частичный текст после Stop, timeout или upstream failure не сохраняется как завершённое сообщение.
+Нормативные payload-типы:
+
+```ts
+export interface SSEStartEvent {
+  requestId: string;
+  conversationId: string;
+  publicId: string;
+  timestamp: string; // UTC ISO 8601 ending in Z
+}
+
+export interface SSEDeltaEvent {
+  requestId: string;
+  conversationId: string;
+  sequence: number; // integer >= 1, contiguous from 1
+  content: string;
+}
+
+export interface SSEDoneEvent {
+  requestId: string;
+  conversationId: string;
+  messageId: string;
+  finishReason: string;
+  timestamp: string; // UTC ISO 8601 ending in Z
+}
+
+export type SSEPublicErrorCode =
+  | 'STREAM_ABORTED'
+  | 'STREAM_TIMEOUT'
+  | 'UPSTREAM_ERROR'
+  | 'STORAGE_ERROR';
+
+export interface SSEErrorEvent {
+  requestId: string;
+  conversationId: string;
+  code: SSEPublicErrorCode;
+  message: string; // safe public message; no upstream internals
+}
+```
+
+Wire format: стандартные SSE frames `event: <name>\ndata: <JSON>\n\n`; payload — JSON object соответствующего типа. Heartbeat допускается только как SSE comment frame (`: ping\n\n`) и не является прикладным событием. Повторный/неизвестный/некорректный upstream terminal marker не считается успешным завершением; upstream EOF без валидного terminal marker/finish_reason — неполный ответ, `done` запрещён. Неизвестные или некорректные клиентские события игнорируются как невалидные; клиент не должен считать поток успешным без `done`.
+
+`delta.sequence` начинается с 1 и увеличивается ровно на 1 без пропусков. `done` отправляется только после валидного upstream completion и успешного сохранения итогового assistant message. При ошибке после start отправляется ровно один `error`, если соединение открыто. Частичный текст после Stop, timeout или upstream failure не сохраняется как завершённое сообщение.
+
+User Stop (`POST /api/chat/stop`) проверяет владельца запроса и при открытом соединении завершает поток событием `error` с кодом `STREAM_ABORTED`. Client Disconnect отменяет upstream и очищает ресурсы без записи в закрытый сокет.
 
 ### Retry boundary
 
@@ -149,7 +208,7 @@ JSON Storage: проверка квоты, резервирование и из�
 
 Фактическое usage записывается при commit, если провайдер предоставляет достоверные данные. Тарифная политика определяет обработку неудачных попыток. Цены не зашиваются во frontend или общую бизнес-логику; актуальная стоимость сверяется по request ID, usage logs и правилам тарифа. Неизвестные цены/usage нельзя подменять выдуманными нулями.
 
-Subscription statuses: `active`, `past_due`, `canceled`, `expired`; допустимые переходы и grace period задаются явно.
+Subscription statuses: `active`, `past_due`, `canceled`, `expired`; grace period фиксируется отдельным необязательным `gracePeriodEndsAt: ISODateString`, а не отдельным статусом. `PaymentEvent` дедуплицируется по `(provider, providerEventId)` и хранит `providerOccurredAt`.
 
 PaymentEvent уникален по `(provider, providerEventId)`, содержит `providerOccurredAt` для защиты от событий не по порядку. Повторные `processed`/`ignored` возвращают 200 без повторного применения; `received` безопасно продолжает обработку с защитой от гонок; `failed` проходит контролируемый retry/reconciliation после сверки актуального состояния. Обновление события и подписки транзакционно; JSON требует общего lock/recovery. Подпись webhook проверяется.
 
