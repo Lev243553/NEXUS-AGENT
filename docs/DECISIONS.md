@@ -26,3 +26,8 @@
 - Documentation: https://clodex.xyz/docs
 
 Provider keys must be stored server-side and must never be committed.
+
+
+16. **Normative shared contracts:** `PublicModelInfo` и `ModelCatalogEntry` независимы; публичный DTO строится явным allowlist mapper `toPublicModelInfo`. Capabilities не заменяют runtime authorization. `SiteVersion` immutable; `ActiveStreamRuntime` server-memory only; PaymentEvent deduplication key is `(provider, providerEventId)); UTC timestamps are validated as ISO 8601 with trailing Z.
+17. **NEXUS SSE contract:** successful stream order is one `start`, zero or more contiguous `delta` events, then exactly one terminal `done` or `error`. `done` requires valid upstream completion and successful message persistence. Before `start`, failures are HTTP APIError; after `start`, failures use one terminal SSE error if the connection remains open. Heartbeats, if used, are SSE comments, not application events.
+18. **Subscription grace period:** canonical statuses remain `active | past_due | canceled | expired`; grace period is represented by optional `gracePeriodEndsAt`, not a separate status.
