@@ -1,0 +1,240 @@
+# NEXUS AI PRO — Technical Specification v1.0
+
+**Статус:** архитектурно согласована.  
+**Объём:** разделы 01–10.  
+**Важно:** документ фиксирует целевую архитектуру, а не утверждает, что описанная система уже реализована.
+
+## 01. Назначение, архитектура и границы релизов
+
+NEXUS AI PRO — модульная AI-платформа с собственным Model Router, каталогом моделей, серверными адаптерами провайдеров, чатом со streaming, хранением истории и последующим Site Builder.
+
+Архитектурный стиль: modular monolith. Предпочтительный стек: TypeScript, React, Vite, Tailwind CSS; Node.js и Fastify на API; серверный AI Router с provider adapters; SSE для доставки потока. JSON Storage допускается только в single-process режиме; PostgreSQL — целевое хранилище следующего этапа. Android планируется позднее через Capacitor.
+
+### Release boundaries
+
+| Релиз | Состав |
+|---|---|
+| MVP 1.0 | Чат, SSE streaming, Stop, история, переключение моделей, Free-доступ, серверный Model Router, CLODEx Chat Completions adapter |
+| 1.1 | Site Builder, безопасный preview, HTML export, управление проектами и неизменяемыми версиями |
+| 1.2 | Pro-подписки, платежи, webhooks, расширенные квоты и биллинг |
+| 2.0 | Android и расширенные возможности |
+| Миграция | Переход JSON Storage на PostgreSQL после проверки целостности |
+
+Функции более поздних релизов не активируются только потому, что для них уже описаны типы или интерфейсы.
+
+## 02. Общие идентификаторы и типы
+
+Единый словарь: `userId`, `publicId`, `requestId`, `messageId`, `conversationId`, `projectId`, `versionId`, `version`, `operationId`, `reservationId`, `subscriptionId`, `createdAt`, `updatedAt`. Временные метки — UTC ISO 8601.
+
+### Публичный и внутренний каталог моделей
+
+`PublicModelInfo` содержит только публичное представление NEXUS: публичный идентификатор, отображаемые название/описание и публично допустимые capability. Он не содержит `providerId`, `providerModelId`, секреты, внутренние тарифы и служебные сведения. `capabilities` означает потенциальную возможность, а не гарантию допуска к вызову в текущем релизе.
+
+Внутренний `ModelCatalogEntry` хранит provider mapping, биллинг и серверные флаги. Его расширенный контракт:
+
+```ts
+export type CatalogCapability =
+  | 'chat'
+  | 'site-builder'
+  | 'image-generation';
+
+export interface ModelCatalogEntry extends PublicModelInfo {
+  providerId: string;
+  providerModelId: string;
+  billingMode: 'token' | 'per_request';
+  inputPricePer1M?: number;
+  outputPricePer1M?: number;
+  cachePricePer1M?: number;
+  currency: string;
+  capabilities: CatalogCapability[];
+  enabled: boolean;
+}
+```
+
+Отсутствующее ценовое значение означает неизвестную цену, а не ноль.
+
+### Основные сущности
+
+Общие контракты включают `BaseEntity`, `UserOwnedEntity`, `ModelSelection`, `OperationContext`, `Conversation`, `Message`, `SiteProject`, `SiteVersion`, `UsageReservation`, `ActualUsage`, `Subscription`, `PaymentEvent`, `ActiveStream`, `ActiveStreamRuntime`, `APIError`.
+
+`BaseEntity` применяется к изменяемым сущностям и может содержать `updatedAt`. `SiteVersion` — отдельная неизменяемая сущность без `updatedAt`; она не наследует мутабельную `BaseEntity` напрямую.
+
+`ActiveStreamRuntime` существует только в памяти API-процесса и не сериализуется:
+
+```ts
+export interface ActiveStreamRuntime {
+  requestId: string;
+  userId: string;
+  messageId: string;
+  status: ActiveStreamStatus;
+  abortController: AbortController;
+}
+```
+
+`ActualUsage`:
+
+```ts
+export interface ActualUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  units?: number;
+}
+```
+
+Все числовые значения usage должны быть конечными и неотрицательными; единицы измерения валидируются.
+
+## 03. AI Router, SSE и отмена
+
+Клиент передаёт `publicId` и требуемый capability (`chat` или `site-builder`), но не выбирает произвольные provider IDs. Provider credentials и внутренние model IDs доступны только серверу.
+
+До открытия SSE и до вызова провайдера Router проверяет:
+1. модель существует во внутреннем каталоге;
+2. `enabled === true`;
+3. модель актуально доступна для активного ключа и канала провайдера;
+4. модель поддерживает требуемый capability;
+5. endpoint и протокол совместимы с операцией;
+6. модель разрешена границами текущего релиза.
+
+Наличие модели в `GET /v1/models` и наличие capability сами по себе не гарантируют успешный вызов. Неявная подмена модели запрещена. Ошибки до начала SSE возвращаются обычным HTTP `APIError`.
+
+### NEXUS SSE contract
+
+События: `start`, `delta`, `done`, `error`. Каждое событие связано с `requestId`; delta содержит `messageId` и монотонный `sequence`, начинающийся с 1. После terminal event новые события не отправляются.
+
+`done` разрешён только после успешного сохранения завершённого assistant message. Частичный текст после Stop, timeout или upstream failure не сохраняется как завершённое сообщение.
+
+### Retry boundary
+
+- До отправки клиенту `start`: допускается ограниченный retry с exponential backoff только для классифицированных временных ошибок.
+- После отправки `start` (включая случай после любого `delta`): прозрачный автоматический повтор генерации запрещён.
+- Ошибка после `start`: ровно одно терминальное SSE `error`, если соединение открыто.
+- Новая генерация после ошибки возможна только по новому запросу пользователя.
+
+### Stop и disconnect
+
+`POST /api/chat/stop` принимает `requestId`; сервер проверяет, что запрос принадлежит текущему `userId`. Stop идемпотентен и не изменяет уже завершённый результат.
+
+Состояния: `running`, `completing`, `completed`, `aborted`, `failed`. Допустимые переходы:
+- `running -> aborted` — Stop выиграл гонку;
+- `running -> completing` — завершение выиграло гонку, последующий Stop уже не прерывает commit;
+- `completing -> completed` — сообщение сохранено, затем отправляется `done`;
+- `completing -> failed` — ошибка хранилища, затем `STORAGE_ERROR`, если поток открыт.
+
+Переходы синхронизируются lock/атомарным механизмом. При User Stop upstream отменяется через AbortSignal, а открытый SSE получает ровно один `STREAM_ABORTED`. Client Disconnect — закрытие клиентского соединения: upstream отменяется, запись в закрытый сокет запрещена. Таймеры и listeners очищаются в `finally`.
+
+## 04. Site Builder Security (релиз 1.1)
+
+Сгенерированный HTML считается недоверенным. Preview iframe использует `sandbox="allow-scripts"`, `referrerpolicy="no-referrer"`, без `allow-same-origin`. Запрещаются доступ к parent DOM, формы, top navigation, popups, camera/microphone/location, cookies и host storage.
+
+CSP различается по способу доставки:
+- `srcdoc`: CSP meta внутри документа; директивы, требующие HTTP response headers (в частности `frame-ancestors`), через meta не обеспечиваются;
+- серверный HTML: CSP response headers, включая `frame-ancestors`, и `X-Content-Type-Options: nosniff`;
+- `blob:`: отдельное тестирование наследования origin и поведения браузеров.
+
+По умолчанию внешние сетевые подключения запрещаются (`connect-src 'none'`); также ограничиваются object, frame, form и base URI. Сервер проверяет непустое содержимое, кодировку/структуру, UTF-8 byte limit и внутренние маркеры. Секреты не включаются в generation context.
+
+SiteVersion неизменяема; уникальность `(projectId, version)`; rollback создаёт новую версию. Лимит — 50 версий. Удаление — только отдельной явной операцией. Создание версии выполняется атомарно под project lock: получить lock, вычислить следующий номер, проверить лимит, создать запись, атомарно сохранить, освободить lock в finally.
+
+Для Free допускается не более одной активной генерации на `(userId, projectId)`; повторный запрос возвращает HTTP 409 `GENERATION_ALREADY_RUNNING`. Неограниченная очередь запрещена. HTML export сопровождается предупреждением: экспортированный HTML является активным недоверенным контентом вне preview sandbox; безопасность preview не гарантирует безопасность экспортированного файла.
+
+## 05. Storage, квоты и биллинг
+
+Архитектурные сервисы: `StorageRepository`, Entitlement Service, Usage Ledger / `UsageReservation`, Billing Service и Webhook Handler.
+
+`UsageReservation` имеет статусы `reserved`, `committed`, `released`; разрешены только переходы `reserved -> committed` и `reserved -> released`. Используется TTL `expiresAt`; очистка допускается lazy или background. `operationId` уникален в пределах `userId`; повтор операции возвращает существующий результат и не списывает повторно.
+
+JSON Storage: проверка квоты, резервирование и изменение статуса выполняются под общим user/quota lock в одном процессе и одном каталоге данных. Несколько API-инстансов с одним JSON-каталогом запрещены. Для PostgreSQL предусматриваются уникальный индекс `(userId, operationId)` и транзакционные переходы.
+
+Фактическое usage записывается при commit, если провайдер предоставляет достоверные данные. Тарифная политика определяет обработку неудачных попыток. Цены не зашиваются во frontend или общую бизнес-логику; актуальная стоимость сверяется по request ID, usage logs и правилам тарифа. Неизвестные цены/usage нельзя подменять выдуманными нулями.
+
+Subscription statuses: `active`, `past_due`, `canceled`, `expired`; допустимые переходы и grace period задаются явно.
+
+PaymentEvent уникален по `(provider, providerEventId)`, содержит `providerOccurredAt` для защиты от событий не по порядку. Повторные `processed`/`ignored` возвращают 200 без повторного применения; `received` безопасно продолжает обработку с защитой от гонок; `failed` проходит контролируемый retry/reconciliation после сверки актуального состояния. Обновление события и подписки транзакционно; JSON требует общего lock/recovery. Подпись webhook проверяется.
+
+## 06. Матрица ошибок
+
+| Код | HTTP / канал | Смысл |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 HTTP | Невалидный запрос |
+| `UNAUTHORIZED` | 401 HTTP | Нет аутентификации |
+| `FORBIDDEN` | 403 HTTP | Нет прав |
+| `NOT_FOUND` | 404 HTTP | Сущность не найдена |
+| `CONFLICT` | 409 HTTP | Конфликт состояния |
+| `GENERATION_ALREADY_RUNNING` | 409 HTTP | Уже выполняется генерация Site Builder |
+| `VERSION_LIMIT_REACHED` | 409 HTTP | Достигнут лимит версий |
+| `STREAM_ABORTED` | terminal SSE error | Отмена пользователем |
+| `STREAM_TIMEOUT` | terminal SSE error | Превышен timeout |
+| `UPSTREAM_ERROR` | terminal SSE error | Ошибка провайдера/неполный поток |
+| `STORAGE_ERROR` | terminal SSE error | Ошибка сохранения после start |
+| `INTERNAL_SERVER_ERROR` | 500 HTTP | Непредвиденная серверная ошибка |
+
+До SSE start используется HTTP APIError. После start — ровно одно terminal SSE error, если соединение открыто. Публичные сообщения безопасны; внутренние детали остаются в логах.
+
+## 07. Безопасность
+
+- Provider keys и секреты хранятся только на сервере; не отправляются клиенту, не включаются в generated context и не логируются.
+- Все user-owned сущности проверяются по `userId`.
+- Клиент не может подменить внутренние provider IDs, тарифы, ownership или статус entitlement.
+- Ограничиваются размер запроса, список моделей, бюджет, время операции и частота запросов.
+- Upstream errors нормализуются; чувствительные сведения провайдера не раскрываются.
+- Preview и экспортированный HTML считаются недоверенными.
+- Webhook signature проверяется до применения события.
+- JSON Storage допускает только один API process и один data directory.
+
+## 08. Критерии приёмки
+
+MVP 1.0:
+- клиент получает только PublicModelInfo;
+- невалидная, отключённая, недоступная, несовместимая или неразрешённая текущим релизом модель отклоняется до SSE start;
+- нет скрытой замены модели;
+- delta sequence строго 1, 2, 3...;
+- upstream EOF без корректного terminal marker не порождает NEXUS done;
+- done отправляется только после сохранения сообщения;
+- retry возможен только до start; после start/delta прозрачный retry запрещён;
+- Stop проверяет владельца, идемпотентен и корректно разрешает гонку с completion;
+- Client Disconnect не приводит к записи в закрытый сокет;
+- секреты и providerModelId отсутствуют в публичных ответах и ошибках;
+- владение всеми пользовательскими данными проверяется сервером.
+
+Релизы 1.1, 1.2 и 2.0 принимаются по отдельным критериям соответствующих этапов и не считаются частью MVP 1.0.
+
+## 09. Реализация и миграция
+
+Реализация идёт по зависимостям: общие типы и публичный каталог; JSON Storage и ownership; Model Router и CLODEx adapter; SSE/Stop/disconnect; тесты и критерии приёмки. Site Builder, production billing/webhooks и Android остаются за пределами MVP 1.0.
+
+PostgreSQL migration: остановить записи, сделать snapshot, перенести данные, сохранить IDs/ownership/order/immutable versions/subscription states/PaymentEvents/current usage window/active reservations, проверить counts/checksums/quotas/reservations, переключить хранилище и сохранить backup. PostgreSQL не обязателен для MVP, если JSON ограничения соблюдаются. Redis/BullMQ отложены.
+
+## 10. Free Model Catalog & Routing
+
+### 10.1. Server-side model mapping
+Каждая доступная клиенту модель получает отдельный уникальный `publicId`. `providerId`, `providerModelId` и служебные сведения провайдера остаются только на сервере. Клиент не передаёт произвольный `providerModelId`. Публичный каталог формируется из проверенных `ModelCatalogEntry`.
+
+### 10.2. Free model classification
+Модели с `billing_mode = token` и `endpoints = openai` рассматриваются как кандидаты для текстового Chat Completions. Модели с `billing_mode = per_request` и `image-generation` идут через отдельный Image Generation Adapter. Нулевая цена не гарантирует доступность, отсутствие квот или поддержку всех возможностей. Отсутствующая цена означает unknown, не 0.
+
+### 10.3. Capability validation
+До генерации проверяются доступность под активным ключом и каналом, требуемый capability, endpoint/протокол и enabled. Дополнительно проверяется граница текущего релиза. При неуспешной проверке возвращается явная ошибка; неявная подмена запрещена. Capability описывает потенциальную возможность, но не гарантирует допуск.
+
+### 10.4. Pricing and synchronization
+Сервер хранит billingMode, доступные тарифные значения, валюту и время последней синхронизации. Тарифы не зашиваются во frontend. Изменения стоимости обновляют серверный каталог. Без достоверных данных об использовании/стоимости значения списаний не выдумываются. Фактические расходы сверяются по request ID и данным провайдера.
+
+### 10.5. Release boundaries
+Текстовые бесплатные модели могут использоваться в MVP 1.0 только после проверки доступности и совместимости. Image Generation Adapter не входит в текстовый Chat Completions pipeline. Подключение генерации изображений требует отдельного этапа и критериев приёмки.
+
+### CLODEx Provider Integration Contract
+
+- Сервер синхронизирует модели через авторизованный `GET https://clodex.xyz/v1/models`; фактическая доступность оценивается для конкретного ключа/канала и capability. Одного присутствия ID в списке недостаточно.
+- Публичный `PublicModelInfo` отделён от внутреннего `ModelCatalogEntry`.
+- Потоки CLODEx → NEXUS и NEXUS → клиент разделены. Adapter проверяет `finish_reason` и корректное терминальное событие upstream. EOF без корректного завершения — неполный ответ; NEXUS `done` запрещён.
+- Три отдельных таймаута: connect timeout, response timeout и общий operation deadline.
+- Ограниченный exponential backoff разрешён только для классифицированных временных ошибок и только до SSE `start`. Нельзя автоматически повторять 401/403, quota/balance, validation 400 и policy errors. После start/delta прозрачный повтор запрещён.
+- Все попытки связаны с исходным `requestId`; `operationId` обеспечивает отсутствие повторного списания/операции.
+- `ActualUsage` включает input/output/cache read/cache write tokens и units.
+- Цены не зашиваются в клиент; usage сверяется по request ID и актуальным тарифам/логам.
+- Для MVP 1.0 используется OpenAI-compatible Chat Completions: `https://clodex.xyz/v1/chat/completions`. `AIProviderAdapter` остаётся протоколонезависимым для возможного Responses API: `https://clodex.xyz/v1/responses`.
+
+## Приложение: классификация CSV от 2026-12-23
+
+По предоставленному и сверяемому в рамках проекта прайс-листу указаны 16 моделей с input price 0.0 RUB: 15 текстовых моделей (`token`, `openai`, input/output 0.0) и одна image-generation модель (`per_request`). У четырёх текстовых моделей cache price пустой/NaN; это unknown, не zero. Прайс-лист является снимком на указанную дату, а не гарантией текущей доступности/цены.
