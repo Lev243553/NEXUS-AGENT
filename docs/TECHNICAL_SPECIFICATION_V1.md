@@ -132,6 +132,7 @@ export interface SSEStartEvent {
 export interface SSEDeltaEvent {
   requestId: string;
   conversationId: string;
+  messageId: string;
   sequence: number; // integer >= 1, contiguous from 1
   content: string;
 }
