@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: nexus-chat
+    name: nexus-ai
     runtime: node
     plan: free
     buildCommand: npm install
@@ -11,11 +11,17 @@ services:
         value: 20
       - key: CLODEX_API_KEY
         sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
       - key: CLODEX_BASE_URL
         value: https://clodex.xyz/v1
       - key: CLODEX_MODEL
         value: gemini-3.1-flash-lite
+      - key: GROSH_API_KEY
+        sync: false
+      - key: GROSH_API_URL
+        sync: false
+      - key: GROSH_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
