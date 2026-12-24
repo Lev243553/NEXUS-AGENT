@@ -167,10 +167,14 @@ app.post("/api/chat", auth, async (req, res) => {
     if (!conversation) return apiError(res, 404, "NOT_FOUND", "Диалог не найден.");
   }
   const key = operationKey(req.user.id, operationId);
-  let op, duplicate = false;
+  let op, duplicate = false, blockedByReconciliation = false;
   await store.update("operations", ["operation:" + key, "user:" + req.user.id], rows => {
     const existing = rows.find(x => x.userId === req.user.id && x.operationId === operationId);
     if (existing) { op = existing; duplicate = true; return; }
+    if (rows.some(x => x.userId === req.user.id && x.reconciliationStatus === "pending")) {
+      blockedByReconciliation = true;
+      return;
+    }
     op = {
       id: randomUUID(), operationId, userId: req.user.id, conversationId: conversation?.id || null,
       lifecycle: "CREATED", reconciliationStatus: "none", deliveryUncertain: false,
@@ -182,6 +186,7 @@ app.post("/api/chat", auth, async (req, res) => {
     const running = activeStreams.has(key);
     return res.status(running ? 202 : 200).json({ operation: publicOperation(op), active: running });
   }
+  if (blockedByReconciliation) return apiError(res, 409, "RECONCILIATION_REQUIRED", "Сначала требуется сверка предыдущей операции.");
   if (!conversation) {
     conversation = { id: randomUUID(), userId: req.user.id, title: text.slice(0, 80), status: "active", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     await store.update("conversations", "conversation:" + conversation.id, rows => rows.push(conversation));
@@ -196,6 +201,7 @@ app.post("/api/chat", auth, async (req, res) => {
   op = await updateOperation(op, { lifecycle: "PREPARED" });
   op = await updateOperation(op, { lifecycle: "DISPATCHING" });
   const controller = new AbortController();
+  let partialAnswer = "";
   const streamState = { controller, userId: req.user.id, stopRequested: false, accepted: false, completing: false };
   activeStreams.set(key, streamState);
   res.on("close", () => {
@@ -239,6 +245,7 @@ app.post("/api/chat", auth, async (req, res) => {
       const delta = payload.choices?.[0]?.delta?.content;
       if (typeof delta === "string" && delta && !streamState.completing) {
         answer += delta;
+        partialAnswer = answer;
         emit(res, "delta", { sequence: ++deltaSequence, text: delta });
       }
     };
@@ -271,6 +278,15 @@ app.post("/api/chat", auth, async (req, res) => {
   } catch (error) {
     const aborted = streamState.stopRequested;
     const lifecycle = aborted ? "aborted" : "RECONCILIATION_REQUIRED";
+    if (aborted && partialAnswer) {
+      try {
+        await persistMessage({
+          id: randomUUID(), conversationId: conversation.id, userId: req.user.id,
+          operationId, role: "assistant", content: partialAnswer, createdAt: new Date().toISOString(),
+          partial: true
+        });
+      } catch { /* The operation remains visible for reconciliation if partial persistence fails. */ }
+    }
     await updateOperation(op, {
       lifecycle, completedAt: aborted ? new Date().toISOString() : null,
       deliveryUncertain: true, reconciliationStatus: "pending",
