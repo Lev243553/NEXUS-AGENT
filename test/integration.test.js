@@ -1,4 +1,4 @@
-import test, { afterEach, beforeEach } from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -315,4 +315,24 @@ test("Stop preserves partial assistant output and is idempotent", async () => {
   assert.equal(replayStop.status, 200);
   const status = await h.api("/api/operations/" + operationId, { headers: h.authHeaders(account.accessToken) });
   assert.equal((await status.json()).operation.status, "aborted");
+});
+
+test("provider rejection before SSE start is a safe terminal failure", async () => {
+  const account = await h.register();
+  h.setMode("reject");
+  const operationId = "operation-provider-error-0001";
+  const response = await h.api("/api/chat", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ text: "provider rejects", operationId })
+  });
+  assert.equal(response.status, 503);
+  const payload = await response.json();
+  assert.equal(payload.code, "PROVIDER_UNAVAILABLE");
+  const publicText = JSON.stringify(payload);
+  for (const forbidden of ["integration-test-provider-key", h.directory, "tokenHash", "stack"]) {
+    assert.equal(publicText.includes(forbidden), false, "error response leaked " + forbidden);
+  }
+  const status = await h.api("/api/operations/" + operationId, { headers: h.authHeaders(account.accessToken) });
+  assert.equal((await status.json()).operation.status, "failed");
+  assert.equal(h.providerRequests, 1);
 });
