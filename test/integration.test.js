@@ -254,6 +254,13 @@ test("client disconnect becomes reconciliation and remains pending after backend
   assert.equal(operation?.reconciliationStatus, "pending");
   assert.equal(operation?.status, "reconciliation_required");
 
+  const blocked = await h.api("/api/chat", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ text: "must wait for reconciliation", operationId: "operation-blocked-0001" })
+  });
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).code, "RECONCILIATION_REQUIRED");
+
   await h.restart();
   const recovered = await h.api("/api/operations/" + operationId, { headers: h.authHeaders(account.accessToken) });
   assert.equal(recovered.status, 200);
@@ -275,6 +282,8 @@ test("Stop preserves partial assistant output and is idempotent", async () => {
     if (part.done) break;
     received += new TextDecoder().decode(part.value);
   }
+  const conversationId = received.match(/"conversationId":"([^"]+)"/)?.[1];
+  assert.ok(conversationId, "SSE start event must include conversationId");
 
   const stop = await h.api("/api/chat/stop", {
     method: "POST", headers: h.authHeaders(account.accessToken),
@@ -292,6 +301,13 @@ test("Stop preserves partial assistant output and is idempotent", async () => {
     await wait(100);
   }
   assert.equal(operation.status, "aborted");
+  assert.equal(operation.reconciliationStatus, "pending");
+  const historyResponse = await h.api(`/api/conversations/${conversationId}/messages`, { headers: h.authHeaders(account.accessToken) });
+  const history = await historyResponse.json();
+  const partialAssistant = history.messages.find(message => message.role === "assistant");
+  assert.equal(partialAssistant?.content, "partial ");
+  assert.equal(partialAssistant?.partial, true);
+
   const replayStop = await h.api("/api/chat/stop", {
     method: "POST", headers: h.authHeaders(account.accessToken),
     body: JSON.stringify({ operationId })
