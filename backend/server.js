@@ -106,6 +106,11 @@ function emit(res, event, data) {
   if (res.destroyed || res.writableEnded) return false;
   return res.write("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
 }
+async function testDelay(variable) {
+  if (process.env.NODE_ENV !== "test") return;
+  const milliseconds = Number(process.env[variable] || 0);
+  if (milliseconds > 0) await new Promise(resolve => setTimeout(resolve, milliseconds));
+}
 async function persistMessage(message) {
   await store.update("messages", ["conversation:" + message.conversationId, "user:" + message.userId], rows => {
     const duplicate = rows.find(x => x.userId === message.userId && x.operationId === message.operationId && x.role === message.role);
@@ -203,6 +208,7 @@ app.post("/api/chat", auth, async (req, res) => {
   const controller = new AbortController();
   let partialAnswer = "";
   const streamState = { controller, userId: req.user.id, stopRequested: false, accepted: false, completing: false };
+  await testDelay("NEXUS_TEST_PRE_STREAM_DELAY_MS");
   activeStreams.set(key, streamState);
   res.on("close", () => {
     if (!res.writableEnded && !streamState.completing) controller.abort(new Error("CLIENT_DISCONNECTED"));
@@ -271,6 +277,7 @@ app.post("/api/chat", auth, async (req, res) => {
     streamState.completing = true;
     op = await updateOperation(op, { lifecycle: "completing" });
     emit(res, "completing", { operationId });
+    await testDelay("NEXUS_TEST_COMPLETING_DELAY_MS");
     const assistant = { id: randomUUID(), conversationId: conversation.id, userId: req.user.id, operationId, role: "assistant", content: answer, createdAt: new Date().toISOString() };
     await persistMessage(assistant);
     op = await updateOperation(op, { lifecycle: "completed", completedAt: new Date().toISOString(), reconciliationStatus: "none", deliveryUncertain: false });
