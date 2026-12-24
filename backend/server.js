@@ -224,6 +224,7 @@ app.post("/api/chat", auth, async (req, res) => {
     const decoder = new TextDecoder();
     let buffer = "", answer = "", deltaSequence = 0, streamDone = false;
     const consumeFrame = frame => {
+      if (streamDone) return;
       const lines = frame.split(/\r?\n/);
       const data = lines.filter(x => x.startsWith("data:")).map(x => x.slice(5).trimStart()).join("\n");
       if (!data || data === "[DONE]") { if (data === "[DONE]") streamDone = true; return; }
@@ -245,6 +246,7 @@ app.post("/api/chat", auth, async (req, res) => {
     }
     buffer += decoder.decode();
     if (buffer.trim()) consumeFrame(buffer);
+    if (!streamDone) throw new Error("PROVIDER_STREAM_INCOMPLETE");
     if (streamState.stopRequested || controller.signal.aborted) {
       await updateOperation(op, {
         lifecycle: "aborted", completedAt: new Date().toISOString(),
