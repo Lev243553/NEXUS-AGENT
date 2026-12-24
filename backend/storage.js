@@ -31,9 +31,19 @@ export class StorageRepository {
     this.directory = path.resolve(directory);
     this.mutex = new KeyedMutex();
     const databaseUrl = process.env.STORAGE_POSTGRES_URL || process.env.POSTGRES_URL || process.env.DATABASE_URL;
+    // pg-connection-string can override the explicit SSL object when sslmode is
+    // present in the URL. Supabase pooler URLs commonly include sslmode=require;
+    // remove URL SSL flags and apply the intended TLS policy below.
+    let normalizedDatabaseUrl = databaseUrl;
+    if (databaseUrl) {
+      const parsedDatabaseUrl = new URL(databaseUrl);
+      parsedDatabaseUrl.searchParams.delete("sslmode");
+      parsedDatabaseUrl.searchParams.delete("ssl");
+      normalizedDatabaseUrl = parsedDatabaseUrl.toString();
+    }
     this.pool = databaseUrl
       ? new Pool({
-          connectionString: databaseUrl,
+          connectionString: normalizedDatabaseUrl,
           ssl: process.env.DATABASE_SSL === "false" ? false : { rejectUnauthorized: false },
           max: Number(process.env.DB_POOL_MAX || 1),
           idleTimeoutMillis: 10000,
