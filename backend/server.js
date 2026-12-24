@@ -198,15 +198,15 @@ app.post("/api/chat", auth, async (req, res) => {
   const controller = new AbortController();
   const streamState = { controller, userId: req.user.id, stopRequested: false, accepted: false, completing: false };
   activeStreams.set(key, streamState);
+  res.on("close", () => {
+    if (!res.writableEnded && !streamState.completing) controller.abort(new Error("CLIENT_DISCONNECTED"));
+  });
   const latestOperation = await findOperation(req.user.id, operationId);
   if (latestOperation?.stopRequestedAt) {
     await updateOperation(op, { lifecycle: "aborted", completedAt: new Date().toISOString(), deliveryUncertain: false, reconciliationStatus: "none" });
     activeStreams.delete(key);
     return res.json({ operation: publicOperation(await findOperation(req.user.id, operationId)) });
   }
-  res.on("close", () => {
-    if (!res.writableEnded && !streamState.completing) controller.abort(new Error("CLIENT_DISCONNECTED"));
-  });
   try {
     const upstream = await fetch(CLODEX_BASE + "/chat/completions", {
       method: "POST",
