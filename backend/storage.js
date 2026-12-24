@@ -37,6 +37,9 @@ export class StorageRepository {
   async recover() {
     for (const entry of await fs.readdir(this.directory)) if (entry.endsWith(".tmp")) await fs.rm(path.join(this.directory, entry), { force: true });
     for (const name of FILES) await this.read(name);
-    await this.update("operations", "recovery:operations", rows => { for (const op of rows) {\n      if (op.lifecycle === "CREATED") { op.lifecycle = "failed"; op.reconciliationStatus = "none"; op.deliveryUncertain = false; op.completedAt = new Date().toISOString(); op.error = { code: "INTERRUPTED_BEFORE_DISPATCH", message: "Операция прервана до отправки провайдеру." }; op.recoveredAt = new Date().toISOString(); }\n      else if (["RESERVED","PREPARED","DISPATCHING","completing"].includes(op.lifecycle)) { op.lifecycle = "RECONCILIATION_REQUIRED"; op.reconciliationStatus = "pending"; op.deliveryUncertain = true; op.recoveredAt = new Date().toISOString(); }\n    } });
+    await this.update("operations", "recovery:operations", rows => { for (const op of rows) {
+      if (op.lifecycle === "CREATED") { op.lifecycle = "failed"; op.reconciliationStatus = "none"; op.deliveryUncertain = false; op.completedAt = new Date().toISOString(); op.error = { code: "INTERRUPTED_BEFORE_DISPATCH", message: "Операция прервана до отправки провайдеру." }; op.recoveredAt = new Date().toISOString(); }
+      else if (["RESERVED","PREPARED","DISPATCHING","completing"].includes(op.lifecycle)) { op.lifecycle = "RECONCILIATION_REQUIRED"; op.reconciliationStatus = "pending"; op.deliveryUncertain = true; op.recoveredAt = new Date().toISOString(); }
+    } });
   }
 }
