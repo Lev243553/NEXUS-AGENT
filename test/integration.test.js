@@ -38,6 +38,7 @@ async function createHarness(t) {
     providerRequests++;
     req.resume();
     req.on("end", () => {
+      if (mode === "reject") { res.writeHead(503); res.end("provider unavailable"); return; }
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
       res.write('data: {"choices":[{"delta":{"content":"partial "}}]}\n\n');
       if (mode === "hang") return;
