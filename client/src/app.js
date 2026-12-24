@@ -14,7 +14,7 @@ const el = (tag, attrs = {}, text = "") => {
   if (text) node.textContent = text;
   return node;
 };
-const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\\/+$/, "");
+const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 function apiUrl(path) { return API_BASE_URL ? API_BASE_URL + (path.startsWith("/") ? path : "/" + path) : path; }
 async function api(url, options = {}) {
   const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
