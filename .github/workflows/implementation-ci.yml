@@ -15,6 +15,11 @@ jobs:
         with:
           node-version: 22
       - run: npm install
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
       - run: npm run check
       - run: npm run test:integration
       - run: npm run build
