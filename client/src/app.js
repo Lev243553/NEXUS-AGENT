@@ -21,6 +21,9 @@ const el = (tag, attrs = {}, text = "") => {
 const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 function apiUrl(path) { return API_BASE_URL ? API_BASE_URL + (path.startsWith("/") ? path : "/" + path) : path; }
 async function api(url, options = {}) {
+  if (Capacitor.isNativePlatform() && !API_BASE_URL) {
+    throw new Error("Не настроен адрес backend API. Добавьте VITE_API_BASE_URL в Variables репозитория GitHub и пересоберите APK.");
+  }
   const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
   if (state.transport === "bearer" && state.accessToken) headers.Authorization = "Bearer " + state.accessToken;
   if (state.transport === "cookie" && state.csrfToken && ["POST", "PUT", "PATCH", "DELETE"].includes(String(options.method || "GET").toUpperCase())) headers["X-CSRF-Token"] = state.csrfToken;
@@ -63,7 +66,7 @@ function render() {
     box.append(el("h1", {}, "Вход в NEXUS"));
     const email = el("input", { class: "field", type: "email", placeholder: "Электронная почта", required: "" });
     const password = el("input", { class: "field", type: "password", placeholder: "Пароль (минимум 12 символов)", required: "" });
-    const error = el("p", { className: "error" });
+    const error = el("p", { className: "error" }, state.error);
     const login = el("button", { class: "primary", type: "submit" }, "Войти");
     const register = el("button", { type: "button" }, "Создать аккаунт");
     box.append(email, password, login, register, error);
@@ -142,6 +145,11 @@ async function authenticate(path, email, password) {
 }
 async function restore() {
   state.pending = readPending();
+  if (Capacitor.isNativePlatform() && !API_BASE_URL) {
+    state.error = "Не настроен адрес backend API. Добавьте VITE_API_BASE_URL в Variables репозитория GitHub и пересоберите APK.";
+    render();
+    return;
+  }
   if (state.transport === "bearer") {
     try {
       const stored = await SecureToken.get();
