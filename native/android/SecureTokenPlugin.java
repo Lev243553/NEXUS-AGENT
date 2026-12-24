@@ -33,10 +33,14 @@ public class SecureTokenPlugin extends Plugin {
             Cipher cipher = Cipher.getInstance(CIPHER);
             cipher.init(Cipher.ENCRYPT_MODE, key);
             byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
-            getContext().getSharedPreferences(PREFS, 0).edit()
+            boolean saved = getContext().getSharedPreferences(PREFS, 0).edit()
                 .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .putString("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .commit();
+            if (!saved) {
+                call.reject("Secure token storage could not commit the encrypted token.");
+                return;
+            }
             call.resolve();
         } catch (Exception error) {
             call.reject("Secure token storage failed.", error);
@@ -70,8 +74,12 @@ public class SecureTokenPlugin extends Plugin {
 
     @PluginMethod
     public void clear(PluginCall call) {
-        clearStoredToken();
-        call.resolve();
+        try {
+            clearStoredToken();
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Secure token storage could not be cleared.", error);
+        }
     }
 
     private SecretKey getOrCreateKey() throws Exception {
@@ -90,6 +98,7 @@ public class SecureTokenPlugin extends Plugin {
     }
 
     private void clearStoredToken() {
-        getContext().getSharedPreferences(PREFS, 0).edit().clear().commit();
+        boolean cleared = getContext().getSharedPreferences(PREFS, 0).edit().clear().commit();
+        if (!cleared) throw new IllegalStateException("Secure token storage could not clear preferences.");
     }
 }
