@@ -33,7 +33,7 @@ export class StorageRepository {
     await fs.rename(temp, target);
     try { const dir = await fs.open(this.directory, "r"); try { await dir.sync(); } finally { await dir.close(); } } catch { /* Directory fsync is platform-dependent. */ }
   }
-  async update(name, keys, fn) { return this.mutex.run(keys, async () => { const rows = await this.read(name); const result = await fn(rows); await this.write(name, rows); return result; }); }
+  async update(name, keys, fn) { return this.mutex.run(["storage:" + name, ...(Array.isArray(keys) ? keys : [keys])], async () => { const rows = await this.read(name); const result = await fn(rows); await this.write(name, rows); return result; }); }
   async recover() {
     for (const entry of await fs.readdir(this.directory)) if (entry.endsWith(".tmp")) await fs.rm(path.join(this.directory, entry), { force: true });
     for (const name of FILES) await this.read(name);
