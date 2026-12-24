@@ -298,3 +298,31 @@ PostgreSQL migration: остановить записи, сделать snapshot
 ## Приложение: классификация CSV от 2026-12-23
 
 По предоставленному и сверяемому в рамках проекта прайс-листу указаны 16 моделей с input price 0.0 RUB: 15 текстовых моделей (`token`, `openai`, input/output 0.0) и одна image-generation модель (`per_request`). У четырёх текстовых моделей cache price пустой/NaN; это unknown, не zero. Прайс-лист является снимком на указанную дату, а не гарантией текущей доступности/цены.
+
+
+## 11. Session Authentication & Lifecycle (AUD-06)
+
+### 11.1. Session ownership and trust boundary
+A server-validated session is the sole source of the authenticated `userId`. For every create/read/update/stop operation involving user-owned data, the API derives `userId` from the validated session; a client-supplied `userId` in a request body, query, or other untrusted input is never authoritative. The server maintains the binding `sessionId -> userId`. Ownership checks are performed before exposing or mutating an entity. Invalid or expired authentication returns HTTP 401 with the standard `APIError`; an authenticated session attempting to access another user's entity returns HTTP 403 with `APIError`.
+
+Session timestamps, including creation, last activity, idle expiry, and absolute expiry, use validated UTC ISO 8601 strings ending in `Z`, consistent with AUD-01.
+
+### 11.2. Lifetime and renewal
+- Idle timeout: 30 minutes.
+- Absolute lifetime: 7 days from session creation; activity never extends this absolute deadline.
+- Sliding expiration is enabled: a successfully authenticated HTTP request may advance the idle-expiry timestamp, bounded by the absolute expiry.
+- SSE heartbeat comment frames are transport keepalives only. They are not authenticated application requests and never renew a session.
+- Opening an SSE request is authenticated at the API boundary. The session's absolute and idle deadlines remain enforceable while the stream is active; expiry during an active stream is handled under 11.4.
+- Expired sessions are rejected for all new requests with HTTP 401 and are treated as revoked for active-stream cancellation.
+
+### 11.3. Browser transport and request protection
+The browser client transports the opaque session credential in a cookie configured with `HttpOnly`, `Secure`, and `SameSite=Lax`. State-changing cookie-authenticated requests require CSRF protection and same-origin/Origin validation. Authentication and Origin/CSRF validation occur before any SSE response is started. A failed authentication check returns HTTP 401; a failed Origin/CSRF check returns HTTP 403, both using the standard HTTP `APIError` envelope and never an SSE event.
+
+A future native client may use a separately specified Bearer transport, but it must resolve through the same server-side session validation and ownership rules. Bearer transport is not part of the browser cookie contract and does not change entity ownership semantics.
+
+### 11.4. Revocation/expiry and active SSE
+Session revocation or expiry signals cancellation to each active stream associated with that session through the same internal cancellation mechanism used by User Stop and `ActiveStreamRuntime.abortController`. If the stream is still in `running`, cancellation wins the transition to `aborted`; while the client connection remains open, the server emits exactly one terminal SSE `error` with public code `STREAM_ABORTED`, emits no further `delta` or `done`, and closes the stream. If the client connection is already closed, the server performs cancellation and cleanup without writing to the socket.
+
+The `completing` state is a commit boundary. If the stream has already transitioned from `running` to `completing`, revocation/expiry must not roll it back to `aborted` or discard an answer whose persistence is in progress. The operation proceeds to `completed` after successful persistence or `failed` if persistence/completion fails, according to the existing ActiveStreamStatus rules. The terminal SSE outcome follows that winning completion result, provided the connection remains open. All cancellation and terminal-event paths remain idempotent; completed, aborted, and failed streams are not transitioned again.
+
+A new `POST /api/chat/stop` request is authenticated independently. If its session is revoked or expired, it returns HTTP 401 with `APIError`; it does not bypass authentication. Any cancellation signal already issued internally remains safe and idempotent.
