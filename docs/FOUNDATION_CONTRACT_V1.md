@@ -176,6 +176,8 @@ export type APIErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'CONFLICT'
+  | 'GENERATION_ALREADY_RUNNING'
+  | 'VERSION_LIMIT_REACHED'
   | 'RATE_LIMITED'
   | 'STORAGE_ERROR'
   | 'INTERNAL_SERVER_ERROR';
@@ -198,6 +200,8 @@ export interface APIError {
 | `FORBIDDEN` | 403 | Аутентификация есть, но действие/ownership не разрешены |
 | `NOT_FOUND` | 404 | Ресурс не найден, когда раскрытие факта безопасно |
 | `CONFLICT` | 409 | Конфликт состояния/идемпотентности |
+| `GENERATION_ALREADY_RUNNING` | 409 | Уже выполняется генерация Site Builder (релиз 1.1) |
+| `VERSION_LIMIT_REACHED` | 409 | Достигнут лимит версий Site Builder (релиз 1.1) |
 | `RATE_LIMITED` | 429 | Превышен применимый rate limit; `Retry-After` добавляется где применимо |
 | `STORAGE_ERROR` | 500 | Ошибка чтения/валидации/сохранения storage до SSE start |
 | `INTERNAL_SERVER_ERROR` | 500 | Непредвиденная внутренняя ошибка |
@@ -262,8 +266,8 @@ export interface RuntimeConfig {
 
 ### 9.2. Validation and startup
 
-- Все обязательные числовые параметры — конечные положительные safe integers; дробные значения, `NaN`, бесконечность, ноль и отрицательные числа запрещены.
-- `maxRetriesBeforeStart` — целое число в диапазоне 0..2.
+- Все обязательные timeout/rate/concurrency numeric parameters — конечные положительные safe integers; дробные значения, `NaN`, бесконечность, ноль и отрицательные числа запрещены.
+- `maxRetriesBeforeStart` — отдельное исключение: целое число в диапазоне 0..2.
 - Все stream/session/rate limits — положительные целые числа.
 - `rateLimitWindowMs` должен быть равен 60000 для утверждённых per-minute limits.
 - `connectTimeoutMs`, `responseTimeoutMs`, `interChunkIdleTimeoutMs` и `retryBaseDelayMs` не должны превышать `streamDeadlineMs`.
