@@ -39,10 +39,21 @@ flowchart TD
 - No silent model substitution.
 - Provider stream and NEXUS client stream are independent.
 - Upstream EOF without valid terminal event is incomplete; no done.
-- Retry is bounded and limited to classified transient errors before client start only.
+- Retry follows AUD-05: at most two retries after the initial attempt, before client SSE start only; after provider transmission, retry requires proven non-processing or provider idempotency-key support. Ambiguous outcomes are not retried by default.
 - After start or any delta, no transparent generation retry. Send one terminal error if socket open; user must initiate a new request.
+- Repeated client requests revalidate session, ownership, entitlement, model/release access and limits; `(userId, operationId)`, UsageReservation transitions and ActualUsage writes are idempotent.
 - User Stop and Client Disconnect are distinct.
-- JSON storage is one API process and one data directory, with KeyedMutex; no concurrent API instances on shared JSON storage.
+- JSON storage uses same-directory temp write, validation, fsync where supported, atomic rename, best-effort directory sync and startup orphan-temp recovery. Corrupt JSON fails closed; single-file rename is not a multi-file transaction.
+- JSON storage is one API process and one data directory, with process-local KeyedMutex; no concurrent API instances on shared JSON storage.
+
+### Starting runtime defaults (configurable; not load-test validated)
+
+- `connectTimeoutMs`: 5000 ms.
+- `responseTimeoutMs`: 30000 ms to first upstream byte/event (TTFB).
+- `streamDeadlineMs`: 180000 ms total logical generation deadline.
+- `maxRetriesBeforeStart`: 2 retries after the initial attempt (3 attempts maximum).
+- `retryBaseDelayMs`: 250 ms with exponential backoff + jitter.
+- Inter-chunk idle timeout is a separate setting and remains TBD. Backoff ceiling, request/response size limits and other unspecified operational values remain TBD.
 
 ## 4. MVP 1.0 implementation order
 
@@ -81,8 +92,9 @@ This order is a planning checklist, not permission to open a closed sprint or cl
 
 ## 7. Pre-implementation gate
 
-- [ ] All seven Sprint 1B checks have actual captured output.
+- [ ] All seven Sprint 1B checks have actual captured output from the unchanged Revision 2.3 source files; until source recovery and explicit authorization, they remain not run / not verified.
 - [ ] Results reviewed against unchanged Revision 2.3.
+- [ ] Remaining AUD-08 TBD operational settings are explicitly resolved or intentionally deferred with safe deployment constraints.
 - [ ] Any next sprint is separately authorized.
 - [ ] Sprint 1C remains closed until both conditions above are met.
 - [ ] No implementation status is claimed without actual code and verification.
