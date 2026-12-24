@@ -30,11 +30,12 @@ export class StorageRepository {
   constructor(directory = process.env.DATA_DIR || "./data") {
     this.directory = path.resolve(directory);
     this.mutex = new KeyedMutex();
-    this.pool = process.env.DATABASE_URL
+    const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    this.pool = databaseUrl
       ? new Pool({
-          connectionString: process.env.DATABASE_URL,
+          connectionString: databaseUrl,
           ssl: process.env.DATABASE_SSL === "false" ? false : { rejectUnauthorized: false },
-          max: Number(process.env.DB_POOL_MAX || 5),
+          max: Number(process.env.DB_POOL_MAX || 1),
           idleTimeoutMillis: 10000,
           connectionTimeoutMillis: 10000
         })
