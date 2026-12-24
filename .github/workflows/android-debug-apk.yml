@@ -42,17 +42,6 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: Set up Java
-        if: steps.validate.outputs.has_api == 'true'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Android SDK
-        if: steps.validate.outputs.has_api == 'true'
-        uses: android-actions/setup-android@v3
-
       - name: Validate backend URL
         id: validate
         shell: bash
@@ -72,30 +61,44 @@ jobs:
         run: npm ci
 
       - name: Check JavaScript syntax
-        run: npm run check
+        run: |
+          npm run check
+          node --check client/src/enhancements.js
 
       - name: Build web client
         run: npm run build
 
+      - name: Set up Java
+        if: steps.validate.outputs.has_api == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        if: steps.validate.outputs.has_api == 'true'
+        uses: android-actions/setup-android@v3
+
       - name: Sync Capacitor Android
+        if: steps.validate.outputs.has_api == 'true'
         run: npx cap sync android
 
-        if: steps.validate.outputs.has_api == 'true'
       - name: Build Debug APK
+        if: steps.validate.outputs.has_api == 'true'
         working-directory: android
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace --max-workers=2 assembleDebug
 
-        if: steps.validate.outputs.has_api == 'true'
       - name: Verify APK output
+        if: steps.validate.outputs.has_api == 'true'
         shell: bash
         run: |
           test -s android/app/build/outputs/apk/debug/app-debug.apk
           sha256sum android/app/build/outputs/apk/debug/app-debug.apk
 
-        if: steps.validate.outputs.has_api == 'true'
       - name: Upload Debug APK
+        if: steps.validate.outputs.has_api == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: nexus-ai-pro-debug-apk
