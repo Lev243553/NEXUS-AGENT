@@ -312,7 +312,7 @@ Session timestamps, including creation, last activity, idle expiry, and absolute
 - Absolute lifetime: 7 days from session creation; activity never extends this absolute deadline.
 - Sliding expiration is enabled: a successfully authenticated HTTP request may advance the idle-expiry timestamp, bounded by the absolute expiry.
 - SSE heartbeat comment frames are transport keepalives only. They are not authenticated application requests and never renew a session.
-- Opening an SSE request is authenticated at the API boundary. The session's absolute and idle deadlines remain enforceable while the stream is active; expiry during an active stream is handled under 11.4.
+- Opening an SSE request is authenticated at the API boundary and renews the idle timeout once as a successfully authenticated HTTP request, bounded by the 7-day absolute lifetime. The open stream and heartbeat comments do not renew the session. The session's absolute and idle deadlines remain enforceable while the stream is active; expiry during an active stream is handled under 11.4.
 - Expired sessions are rejected for all new requests with HTTP 401 and are treated as revoked for active-stream cancellation.
 
 ### 11.3. Browser transport and request protection
