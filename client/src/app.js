@@ -53,6 +53,15 @@ function readPending() {
     return value && typeof value.operationId === "string" ? value : null;
   } catch { return null; }
 }
+function bindPendingToUser() {
+  const pending = readPending();
+  if (pending?.userId && pending.userId !== state.user?.id) {
+    savePending(null);
+    return;
+  }
+  state.pending = pending;
+  if (pending && !pending.userId) savePending(pending);
+}
 function render() {
   app.replaceChildren();
   const shell = el("section", { className: "shell" });
@@ -143,6 +152,7 @@ async function authenticate(path, email, password) {
   }
   state.user = data.user;
   state.csrfToken = data.csrfToken || null;
+  bindPendingToUser();
   await localMemory.setAccount(state.user);
   await refreshHistory();
   render();
@@ -170,6 +180,7 @@ async function restore() {
     const data = await api("/api/auth/session");
     state.user = data.user;
     state.csrfToken = data.csrfToken || null;
+    bindPendingToUser();
     await localMemory.setAccount(state.user);
     await refreshHistory();
     if (state.pending?.conversationId) await loadConversation(state.pending.conversationId);
