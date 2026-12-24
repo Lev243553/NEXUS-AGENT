@@ -4,94 +4,321 @@ import argon2 from "argon2";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { StorageRepository } from "./storage.js";
 
-const app = express(); const store = new StorageRepository();
+const app = express();
+const store = new StorageRepository();
 const PORT = Number(process.env.PORT || 10000);
 const CLODEX_BASE = (process.env.CLODEX_BASE_URL || "https://clodex.xyz/v1").replace(/\/$/, "");
 const MODEL = process.env.CLODEX_MODEL || "gemini-3.1-flash-lite";
 const activeStreams = new Map();
 const origins = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean));
-app.disable("x-powered-by"); app.use(helmet({ crossOriginEmbedderPolicy: false })); app.use(express.json({ limit: "256kb" }));
+const terminal = new Set(["completed", "failed", "aborted", "RECONCILIATION_REQUIRED"]);
+const appError = (code, message) => ({ code, message });
 const hash = value => createHash("sha256").update(value).digest("hex");
-const cookie = (req, key) => { const raw = req.headers.cookie || ""; for (const part of raw.split(";")) { const i = part.indexOf("="); if (i > 0 && part.slice(0,i).trim() === key) return decodeURIComponent(part.slice(i+1).trim()); } return null; };
+const operationKey = (userId, operationId) => userId + ":" + operationId;
 const publicUser = u => ({ id: u.id, email: u.email, createdAt: u.createdAt });
+const lowerStatus = value => value === "RECONCILIATION_REQUIRED" ? "reconciliation_required" : String(value || "").toLowerCase();
 function apiError(res, status, code, message) { return res.status(status).json({ code, httpStatus: status, message }); }
+function cookie(req, key) {
+  for (const part of (req.headers.cookie || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === key) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return null;
+}
+function setSessionCookie(res, token) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", "nexus_session=" + encodeURIComponent(token) + "; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800" + secure);
+}
+function clearSessionCookie(res) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", "nexus_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0" + secure);
+}
 async function auth(req, res, next) {
   try {
-    const bearer = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : null;
+    const authHeader = req.headers.authorization;
+    if (authHeader && !authHeader.startsWith("Bearer ")) return apiError(res, 400, "VALIDATION_ERROR", "Неподдерживаемый способ авторизации.");
+    const bearer = authHeader?.slice(7) || null;
     const sessionCookie = cookie(req, "nexus_session");
-    if (bearer && sessionCookie) return apiError(res,400,"VALIDATION_ERROR","Используй только один способ авторизации.");
-    const token = bearer || sessionCookie; if (!token) return apiError(res,401,"UNAUTHORIZED","Требуется вход.");
-    const sessions = await store.read("sessions"); const s = sessions.find(x => x.tokenHash === hash(token) && !x.revokedAt);
-    const now = Date.now(); if (!s || Date.parse(s.expiresAt) <= now || Date.parse(s.idleExpiresAt) <= now) return apiError(res,401,"UNAUTHORIZED","Сессия истекла.");
-    const users = await store.read("users"); const user = users.find(x => x.id === s.userId && x.status === "active");
-    if (!user) return apiError(res,401,"UNAUTHORIZED","Сессия недействительна.");
-    if (!bearer && ["POST","PUT","PATCH","DELETE"].includes(req.method)) {
-      const origin = req.headers.origin; if (!origin || !origins.has(origin)) return apiError(res,403,"FORBIDDEN","Источник запроса не разрешён.");
-      if (!req.headers["x-csrf-token"] || req.headers["x-csrf-token"] !== s.csrfToken) return apiError(res,403,"FORBIDDEN","Проверка CSRF не пройдена.");
+    if (bearer && sessionCookie) return apiError(res, 400, "VALIDATION_ERROR", "Используй только один способ авторизации.");
+    const token = bearer || sessionCookie;
+    if (!token) return apiError(res, 401, "UNAUTHORIZED", "Требуется вход.");
+    const sessions = await store.read("sessions");
+    const session = sessions.find(x => x.tokenHash === hash(token) && !x.revokedAt);
+    const now = Date.now();
+    if (!session || Date.parse(session.expiresAt) <= now || Date.parse(session.idleExpiresAt) <= now) return apiError(res, 401, "UNAUTHORIZED", "Сессия истекла.");
+    const user = (await store.read("users")).find(x => x.id === session.userId && x.status === "active");
+    if (!user) return apiError(res, 401, "UNAUTHORIZED", "Сессия недействительна.");
+    if (!bearer && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+      if (!req.headers.origin || !origins.has(req.headers.origin)) return apiError(res, 403, "FORBIDDEN", "Источник запроса не разрешён.");
+      if (!req.headers["x-csrf-token"] || req.headers["x-csrf-token"] !== session.csrfToken) return apiError(res, 403, "FORBIDDEN", "Проверка CSRF не пройдена.");
     }
-    s.idleExpiresAt = new Date(Math.min(now + 1800000, Date.parse(s.expiresAt))).toISOString();
-    await store.update("sessions", "session:" + s.id, rows => { const i=rows.findIndex(x=>x.id===s.id); if(i>=0) rows[i]=s; });
-    req.user=user; req.session=s; req.transport=bearer ? "bearer" : "cookie"; next();
-  } catch { apiError(res,500,"INTERNAL_ERROR","Внутренняя ошибка сервера."); }
+    session.idleExpiresAt = new Date(Math.min(now + 1800000, Date.parse(session.expiresAt))).toISOString();
+    await store.update("sessions", "session:" + session.id, rows => {
+      const i = rows.findIndex(x => x.id === session.id);
+      if (i >= 0) rows[i] = session;
+    });
+    req.user = user; req.session = session; req.transport = bearer ? "bearer" : "cookie";
+    next();
+  } catch { apiError(res, 500, "INTERNAL_ERROR", "Внутренняя ошибка сервера."); }
 }
-function setSessionCookie(res, token) { const secure = process.env.NODE_ENV === "production" ? "; Secure" : ""; res.setHeader("Set-Cookie", "nexus_session="+encodeURIComponent(token)+"; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800"+secure); }
 async function createSession(user, req, res) {
-  const token=randomBytes(32).toString("base64url"), csrfToken=randomBytes(24).toString("base64url"), now=Date.now();
-  const s={id:randomUUID(),userId:user.id,tokenHash:hash(token),csrfToken,createdAt:new Date(now).toISOString(),expiresAt:new Date(now+604800000).toISOString(),idleExpiresAt:new Date(now+1800000).toISOString()};
-  await store.update("sessions","sessions",rows=>rows.push(s));
-  if (req.body?.transport === "bearer") return res.json({ user:publicUser(user), accessToken:token, tokenType:"Bearer" });
-  setSessionCookie(res,token); return res.json({user:publicUser(user),csrfToken});
+  const token = randomBytes(32).toString("base64url");
+  const csrfToken = randomBytes(24).toString("base64url");
+  const now = Date.now();
+  const session = {
+    id: randomUUID(), userId: user.id, tokenHash: hash(token), csrfToken,
+    createdAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 604800000).toISOString(),
+    idleExpiresAt: new Date(now + 1800000).toISOString()
+  };
+  await store.update("sessions", "sessions", rows => rows.push(session));
+  if (req.body?.transport === "bearer") return res.json({ user: publicUser(user), accessToken: token, tokenType: "Bearer" });
+  setSessionCookie(res, token);
+  return res.json({ user: publicUser(user), csrfToken });
 }
-app.post("/api/auth/register", async (req,res) => {
-  const email=String(req.body?.email||"").trim().toLowerCase(), password=String(req.body?.password||"");
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||password.length<12) return apiError(res,400,"VALIDATION_ERROR","Укажи корректную почту и пароль не короче 12 символов.");
-  try { const users=await store.read("users"); if(users.some(u=>u.email===email)) return apiError(res,409,"CONFLICT","Не удалось создать аккаунт с этими данными.");
-    const user={id:randomUUID(),email,passwordHash:await argon2.hash(password,{type:argon2.argon2id}),status:"active",createdAt:new Date().toISOString()};
-    await store.update("users","users",rows=>rows.push(user)); return createSession(user,req,res);
-  } catch { return apiError(res,500,"INTERNAL_ERROR","Не удалось создать аккаунт."); }
-});
-app.post("/api/auth/login", async (req,res) => {
-  const email=String(req.body?.email||"").trim().toLowerCase(), password=String(req.body?.password||"");
-  try { const user=(await store.read("users")).find(u=>u.email===email); if(!user || !(await argon2.verify(user.passwordHash,password))) return apiError(res,401,"UNAUTHORIZED","Неверные учётные данные."); return createSession(user,req,res); }
-  catch { return apiError(res,500,"INTERNAL_ERROR","Не удалось выполнить вход."); }
-});
-app.get("/api/auth/session",auth,(req,res)=>res.json({user:publicUser(req.user),csrfToken:req.transport==="cookie"?req.session.csrfToken:null}));
-app.post("/api/auth/logout",auth,async(req,res)=>{ await store.update("sessions","session:"+req.session.id,rows=>{const s=rows.find(x=>x.id===req.session.id);if(s)s.revokedAt=new Date().toISOString();}); res.setHeader("Set-Cookie","nexus_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"); res.json({ok:true}); });
-app.get("/api/health",(_req,res)=>res.json({ok:true,service:"nexus-api",version:"vertical-slice-1"}));
-app.post("/api/chat",auth,async(req,res)=>{
-  const text=String(req.body?.text||"").trim(), operationId=String(req.body?.operationId||""), conversationId=String(req.body?.conversationId||"");
-  if(!text||text.length>30000||!operationId||operationId.length>100) return apiError(res,400,"VALIDATION_ERROR","Проверь текст и operationId.");
-  if(!process.env.CLODEX_API_KEY) return apiError(res,503,"PROVIDER_UNAVAILABLE","Провайдер временно недоступен.");
-  const existing=(await store.read("operations")).find(o=>o.userId===req.user.id&&o.operationId===operationId);
-  if(existing) return apiError(res,409,"CONFLICT","Операция уже существует. Проверь её статус перед повтором.");
-  let conv=conversationId?(await store.read("conversations")).find(c=>c.id===conversationId&&c.userId===req.user.id):null;
-  if(conversationId&&!conv) return apiError(res,404,"NOT_FOUND","Диалог не найден.");
-  if(!conv){conv={id:randomUUID(),userId:req.user.id,title:text.slice(0,80),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await store.update("conversations","conversation:"+conv.id,rows=>rows.push(conv));}
-  const op={id:randomUUID(),operationId,userId:req.user.id,conversationId:conv.id,lifecycle:"CREATED",reconciliationStatus:"none",createdAt:new Date().toISOString()};
-  await store.update("operations","operation:"+operationId,rows=>rows.push(op));
-  const userMessage={id:randomUUID(),conversationId:conv.id,userId:req.user.id,operationId,role:"user",content:text,sequence:Date.now(),createdAt:new Date().toISOString()};
-  await store.update("messages","conversation:"+conv.id,rows=>rows.push(userMessage));
-  op.lifecycle="RESERVED"; await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});
-  const controller=new AbortController(); activeStreams.set(operationId,{controller,userId:req.user.id}); res.on("close",()=>{if(!res.writableEnded)controller.abort(); activeStreams.delete(operationId);});
+async function updateOperation(op, patch) {
+  let updated;
+  await store.update("operations", ["operation:" + op.operationId, "user:" + op.userId], rows => {
+    const current = rows.find(x => x.userId === op.userId && x.operationId === op.operationId);
+    if (!current) return;
+    if (terminal.has(current.lifecycle)) { updated = current; return; }
+    Object.assign(current, patch, { updatedAt: new Date().toISOString() });
+    updated = current;
+  });
+  return updated || op;
+}
+function publicOperation(op) {
+  return {
+    operationId: op.operationId,
+    conversationId: op.conversationId || null,
+    status: lowerStatus(op.lifecycle),
+    reconciliationStatus: op.reconciliationStatus || "none",
+    deliveryUncertain: Boolean(op.deliveryUncertain),
+    createdAt: op.createdAt,
+    completedAt: op.completedAt || null,
+    error: op.error ? appError(op.error.code, op.error.message) : null
+  };
+}
+async function findOperation(userId, id) {
+  return (await store.read("operations")).find(x => x.userId === userId && x.operationId === id);
+}
+function emit(res, event, data) {
+  if (res.destroyed || res.writableEnded) return false;
+  return res.write("event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n");
+}
+async function persistMessage(message) {
+  await store.update("messages", ["conversation:" + message.conversationId, "user:" + message.userId], rows => {
+    const duplicate = rows.find(x => x.userId === message.userId && x.operationId === message.operationId && x.role === message.role);
+    if (duplicate) { Object.assign(duplicate, message, { id: duplicate.id, sequence: duplicate.sequence }); return; }
+    const last = rows.reduce((max, x) => x.conversationId === message.conversationId ? Math.max(max, Number(x.sequence) || 0) : max, 0);
+    message.sequence = last + 1;
+    rows.push(message);
+  });
+  await store.update("conversations", ["conversation:" + message.conversationId, "user:" + message.userId], rows => {
+    const c = rows.find(x => x.id === message.conversationId && x.userId === message.userId);
+    if (c) c.updatedAt = new Date().toISOString();
+  });
+}
+
+app.disable("x-powered-by");
+app.use(helmet({ crossOriginEmbedderPolicy: false }));
+app.use(express.json({ limit: "256kb" }));
+
+app.post("/api/auth/register", async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12) return apiError(res, 400, "VALIDATION_ERROR", "Укажи корректную почту и пароль не короче 12 символов.");
   try {
-    op.lifecycle="PREPARED"; op.lifecycle="DISPATCHING"; await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});
-    const upstream=await fetch(CLODEX_BASE+"/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+process.env.CLODEX_API_KEY,"Content-Type":"application/json",Accept:"text/event-stream"},body:JSON.stringify({model:process.env.CLODEX_MODEL||"gemini-3.1-flash-lite",stream:true,messages:[{role:"user",content:text}]}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])});
-    if(!upstream.ok) { op.lifecycle="failed"; op.errorCode="PROVIDER_UNAVAILABLE"; await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);}); return apiError(res,503,"PROVIDER_UNAVAILABLE","Провайдер не принял запрос."); }
-    res.status(200);res.setHeader("Content-Type","text/event-stream; charset=utf-8");res.setHeader("Cache-Control","no-cache, no-transform");res.setHeader("X-Accel-Buffering","no");res.flushHeaders?.();
-    const emit=(event,data)=>res.write("event: "+event+"\ndata: "+JSON.stringify(data)+"\n\n");
-    emit("start",{operationId,conversationId:conv.id,modelId:process.env.CLODEX_MODEL||"gemini-3.1-flash-lite"});
-    const reader=upstream.body.getReader(),decoder=new TextDecoder();let buffer="",answer="",sequence=0;
-    while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||"";
-      for(const frame of frames){const line=frame.split(/\r?\n/).find(x=>x.startsWith("data:"));if(!line)continue;const payload=line.slice(5).trim();if(payload==="[DONE]")continue;let data;try{data=JSON.parse(payload);}catch{continue;}const delta=data.choices?.[0]?.delta?.content;if(typeof delta==="string"&&delta){answer+=delta;emit("delta",{sequence:++sequence,text:delta});}}
-    }
-    op.lifecycle="completing";await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});
-    const assistant={id:randomUUID(),conversationId:conv.id,userId:req.user.id,operationId,role:"assistant",content:answer,sequence:Date.now()+1,createdAt:new Date().toISOString()};
-    await store.update("messages","conversation:"+conv.id,rows=>rows.push(assistant));op.lifecycle="completed";op.completedAt=new Date().toISOString();
-    await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});emit("done",{operationId,messageId:assistant.id});res.end();
-  } catch { op.lifecycle="RECONCILIATION_REQUIRED";op.reconciliationStatus="pending";await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});if(!res.headersSent)apiError(res,503,"PROVIDER_UNAVAILABLE","Не удалось завершить запрос.");else if(!res.destroyed){res.write("event: error\ndata: "+JSON.stringify({code:"PROVIDER_UNAVAILABLE",message:"Поток прерван."})+"\n\n");res.end();} }
+    const user = { id: randomUUID(), email, passwordHash: await argon2.hash(password, { type: argon2.argon2id }), status: "active", createdAt: new Date().toISOString() };
+    let conflict = false;
+    await store.update("users", "users", rows => { if (rows.some(x => x.email === email)) conflict = true; else rows.push(user); });
+    if (conflict) return apiError(res, 409, "CONFLICT", "Не удалось создать аккаунт с этими данными.");
+    return createSession(user, req, res);
+  } catch { return apiError(res, 500, "INTERNAL_ERROR", "Не удалось создать аккаунт."); }
 });
-app.get("/api/conversations",auth,async(req,res)=>{const conversations=(await store.read("conversations")).filter(x=>x.userId===req.user.id).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||b.id.localeCompare(a.id));res.json({conversations:conversations.slice(0,20),nextCursor:null,hasMore:false});});
-app.post("/api/chat/stop",auth,async(req,res)=>{const id=String(req.body?.operationId||"");const stream=activeStreams.get(id);if(stream&&stream.userId===req.user.id){stream.controller.abort();return res.json({ok:true,status:"aborting"});}const op=(await store.read("operations")).find(x=>x.operationId===id&&x.userId===req.user.id);if(!op)return apiError(res,404,"NOT_FOUND","Операция не найдена.");return res.json({ok:true,status:op.lifecycle.toLowerCase()});});
-app.get("/api/operations/:id",auth,async(req,res)=>{const op=(await store.read("operations")).find(o=>o.operationId===req.params.id&&o.userId===req.user.id);if(!op)return apiError(res,404,"NOT_FOUND","Операция не найдена.");res.json({operationId:op.operationId,conversationId:op.conversationId,status:op.lifecycle.toLowerCase(),reconciliationStatus:op.reconciliationStatus,createdAt:op.createdAt,completedAt:op.completedAt||null});});
-app.get("/api/conversations/:id/messages",auth,async(req,res)=>{const c=(await store.read("conversations")).find(x=>x.id===req.params.id&&x.userId===req.user.id);if(!c)return apiError(res,404,"NOT_FOUND","Диалог не найден.");const messages=(await store.read("messages")).filter(m=>m.conversationId===c.id&&m.userId===req.user.id).sort((a,b)=>a.sequence-b.sequence);res.json({messages});});
-await store.init(); app.listen(PORT,"0.0.0.0",()=>console.log("NEXUS vertical API listening on "+PORT));
+app.post("/api/auth/login", async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  try {
+    const user = (await store.read("users")).find(x => x.email === email);
+    if (!user || !(await argon2.verify(user.passwordHash, password))) return apiError(res, 401, "UNAUTHORIZED", "Неверные учётные данные.");
+    return createSession(user, req, res);
+  } catch { return apiError(res, 500, "INTERNAL_ERROR", "Не удалось выполнить вход."); }
+});
+app.get("/api/auth/session", auth, (req, res) => res.json({ user: publicUser(req.user), csrfToken: req.transport === "cookie" ? req.session.csrfToken : null }));
+app.post("/api/auth/logout", auth, async (req, res) => {
+  await store.update("sessions", "session:" + req.session.id, rows => {
+    const s = rows.find(x => x.id === req.session.id);
+    if (s) s.revokedAt = new Date().toISOString();
+  });
+  if (req.transport === "cookie") clearSessionCookie(res);
+  res.json({ ok: true });
+});
+app.get("/api/health", (_req, res) => res.json({ ok: true, service: "nexus-api", version: "vertical-slice-2" }));
+
+app.post("/api/chat", auth, async (req, res) => {
+  const text = String(req.body?.text || "").trim();
+  const operationId = String(req.body?.operationId || "");
+  const requestedConversationId = String(req.body?.conversationId || "");
+  if (!text || text.length > 30000 || !/^[\w-]{8,100}$/.test(operationId)) return apiError(res, 400, "VALIDATION_ERROR", "Проверь текст и operationId.");
+  let conversation = null;
+  if (requestedConversationId) {
+    conversation = (await store.read("conversations")).find(x => x.id === requestedConversationId && x.userId === req.user.id && x.status !== "deleted");
+    if (!conversation) return apiError(res, 404, "NOT_FOUND", "Диалог не найден.");
+  }
+  const key = operationKey(req.user.id, operationId);
+  let op, duplicate = false;
+  await store.update("operations", ["operation:" + key, "user:" + req.user.id], rows => {
+    const existing = rows.find(x => x.userId === req.user.id && x.operationId === operationId);
+    if (existing) { op = existing; duplicate = true; return; }
+    op = {
+      id: randomUUID(), operationId, userId: req.user.id, conversationId: conversation?.id || null,
+      lifecycle: "CREATED", reconciliationStatus: "none", deliveryUncertain: false,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    rows.push(op);
+  });
+  if (duplicate) {
+    const running = activeStreams.has(key);
+    return res.status(running ? 202 : 200).json({ operation: publicOperation(op), active: running });
+  }
+  if (!conversation) {
+    conversation = { id: randomUUID(), userId: req.user.id, title: text.slice(0, 80), status: "active", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    await store.update("conversations", "conversation:" + conversation.id, rows => rows.push(conversation));
+    op = await updateOperation(op, { conversationId: conversation.id });
+  }
+  if (!process.env.CLODEX_API_KEY) {
+    await updateOperation(op, { lifecycle: "failed", completedAt: new Date().toISOString(), error: appError("PROVIDER_UNAVAILABLE", "Провайдер временно недоступен.") });
+    return apiError(res, 503, "PROVIDER_UNAVAILABLE", "Провайдер временно недоступен.");
+  }
+  await persistMessage({ id: randomUUID(), conversationId: conversation.id, userId: req.user.id, operationId, role: "user", content: text, createdAt: new Date().toISOString() });
+  op = await updateOperation(op, { lifecycle: "RESERVED" });
+  op = await updateOperation(op, { lifecycle: "PREPARED" });
+  op = await updateOperation(op, { lifecycle: "DISPATCHING" });
+  const controller = new AbortController();
+  const streamState = { controller, userId: req.user.id, stopRequested: false, accepted: false, completing: false };
+  activeStreams.set(key, streamState);
+  res.on("close", () => {
+    if (!res.writableEnded && !streamState.completing) controller.abort(new Error("CLIENT_DISCONNECTED"));
+  });
+  try {
+    const upstream = await fetch(CLODEX_BASE + "/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + process.env.CLODEX_API_KEY, "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify({ model: MODEL, stream: true, messages: [{ role: "user", content: text }] }),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180000)])
+    });
+    if (!upstream.ok) {
+      await updateOperation(op, { lifecycle: "failed", completedAt: new Date().toISOString(), deliveryUncertain: false, error: appError("PROVIDER_UNAVAILABLE", "Провайдер отклонил запрос.") });
+      return apiError(res, 503, "PROVIDER_UNAVAILABLE", "Провайдер отклонил запрос.");
+    }
+    streamState.accepted = true;
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+    emit(res, "start", { operationId, conversationId: conversation.id, modelId: MODEL });
+    if (!upstream.body) throw new Error("PROVIDER_EMPTY_STREAM");
+    const reader = upstream.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "", answer = "", deltaSequence = 0, streamDone = false;
+    const consumeFrame = frame => {
+      const lines = frame.split(/\r?\n/);
+      const data = lines.filter(x => x.startsWith("data:")).map(x => x.slice(5).trimStart()).join("\n");
+      if (!data || data === "[DONE]") { if (data === "[DONE]") streamDone = true; return; }
+      let payload;
+      try { payload = JSON.parse(data); } catch { return; }
+      const delta = payload.choices?.[0]?.delta?.content;
+      if (typeof delta === "string" && delta && !streamState.completing) {
+        answer += delta;
+        emit(res, "delta", { sequence: ++deltaSequence, text: delta });
+      }
+    };
+    while (!streamDone) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() || "";
+      for (const frame of frames) consumeFrame(frame);
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) consumeFrame(buffer);
+    if (streamState.stopRequested || controller.signal.aborted) {
+      await updateOperation(op, {
+        lifecycle: "aborted", completedAt: new Date().toISOString(),
+        deliveryUncertain: true, reconciliationStatus: "pending"
+      });
+      if (!res.destroyed) { emit(res, "done", { operationId, status: "aborted", reconciliationStatus: "pending" }); res.end(); }
+      return;
+    }
+    streamState.completing = true;
+    op = await updateOperation(op, { lifecycle: "completing" });
+    const assistant = { id: randomUUID(), conversationId: conversation.id, userId: req.user.id, operationId, role: "assistant", content: answer, createdAt: new Date().toISOString() };
+    await persistMessage(assistant);
+    op = await updateOperation(op, { lifecycle: "completed", completedAt: new Date().toISOString(), reconciliationStatus: "none", deliveryUncertain: false });
+    if (!res.destroyed) { emit(res, "done", { operationId, messageId: assistant.id, status: "completed" }); res.end(); }
+  } catch (error) {
+    const aborted = streamState.stopRequested;
+    const disconnected = !res.writableEnded && (res.destroyed || error?.message === "CLIENT_DISCONNECTED");
+    const uncertain = streamState.accepted || !streamState.accepted;
+    const lifecycle = aborted ? "aborted" : "RECONCILIATION_REQUIRED";
+    await updateOperation(op, {
+      lifecycle, completedAt: aborted ? new Date().toISOString() : null,
+      deliveryUncertain: uncertain, reconciliationStatus: "pending",
+      error: appError(aborted ? "ABORTED" : "DELIVERY_UNCERTAIN", aborted ? "Генерация остановлена; расход требует сверки." : "Результат запроса требует сверки.")
+    });
+    if (!res.headersSent) apiError(res, 503, "DELIVERY_UNCERTAIN", "Результат запроса требует сверки.");
+    else if (!res.destroyed && !res.writableEnded) { emit(res, "error", appError(aborted ? "ABORTED" : "DELIVERY_UNCERTAIN", aborted ? "Генерация остановлена." : "Поток прерван; проверь статус операции.")); res.end(); }
+    void disconnected;
+  } finally {
+    if (activeStreams.get(key) === streamState) activeStreams.delete(key);
+  }
+});
+
+app.post("/api/chat/stop", auth, async (req, res) => {
+  const id = String(req.body?.operationId || "");
+  if (!id) return apiError(res, 400, "VALIDATION_ERROR", "Нужен operationId.");
+  const key = operationKey(req.user.id, id);
+  const op = await findOperation(req.user.id, id);
+  if (!op) return apiError(res, 404, "NOT_FOUND", "Операция не найдена.");
+  if (["completed", "failed", "aborted", "RECONCILIATION_REQUIRED", "completing"].includes(op.lifecycle)) {
+    return res.json({ ok: true, operation: publicOperation(op), idempotent: true });
+  }
+  const stream = activeStreams.get(key);
+  if (!stream || stream.completing) return res.json({ ok: true, operation: publicOperation(op), idempotent: true });
+  stream.stopRequested = true;
+  stream.controller.abort(new Error("STOP_REQUESTED"));
+  return res.status(202).json({ ok: true, status: "aborting", operationId: id });
+});
+
+app.get("/api/operations/:id", auth, async (req, res) => {
+  const op = await findOperation(req.user.id, req.params.id);
+  if (!op) return apiError(res, 404, "NOT_FOUND", "Операция не найдена.");
+  res.json({ operation: publicOperation(op) });
+});
+app.get("/api/conversations", auth, async (req, res) => {
+  const conversations = (await store.read("conversations"))
+    .filter(x => x.userId === req.user.id && x.status !== "deleted")
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
+  res.json({ conversations: conversations.slice(0, 20), nextCursor: null, hasMore: false });
+});
+app.get("/api/conversations/:id/messages", auth, async (req, res) => {
+  const conversation = (await store.read("conversations")).find(x => x.id === req.params.id && x.userId === req.user.id && x.status !== "deleted");
+  if (!conversation) return apiError(res, 404, "NOT_FOUND", "Диалог не найден.");
+  const afterRaw = req.query.afterSequence === undefined ? "0" : String(req.query.afterSequence);
+  const afterSequence = Number(afterRaw);
+  const limitRaw = req.query.limit === undefined ? "50" : String(req.query.limit);
+  const limit = Number(limitRaw);
+  if (!Number.isSafeInteger(afterSequence) || afterSequence < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) return apiError(res, 400, "VALIDATION_ERROR", "Некорректные параметры пагинации.");
+  const all = (await store.read("messages"))
+    .filter(x => x.conversationId === conversation.id && x.userId === req.user.id && x.sequence > afterSequence)
+    .sort((a, b) => a.sequence - b.sequence);
+  const messages = all.slice(0, limit);
+  const nextAfterSequence = messages.length ? messages[messages.length - 1].sequence : afterSequence;
+  res.json({ messages, afterSequence, nextAfterSequence, hasMore: all.length > messages.length });
+});
+
+await store.init();
+app.listen(PORT, "0.0.0.0", () => console.log("NEXUS vertical API listening on " + PORT));
