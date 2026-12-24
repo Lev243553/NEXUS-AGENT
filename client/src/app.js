@@ -1,18 +1,279 @@
-const state={user:null,csrfToken:null,conversationId:null,operationId:null,streaming:false,messages:[],history:[]};
-const app=document.querySelector("#app");
-const el=(tag,attrs={},text="")=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs))if(k==="className")n.className=v;else n.setAttribute(k,v);if(text)n.textContent=text;return n;};
-async function api(url,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(state.csrfToken)headers["X-CSRF-Token"]=state.csrfToken;const r=await fetch(url,{credentials:"include",...options,headers});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.message||"Ошибка запроса: "+r.status);return data;}
-function render(){app.replaceChildren();const shell=el("section",{className:"shell"});const top=el("header",{className:"top"});top.append(el("div",{className:"brand"},"NEXUS / AI PRO"));if(state.user){top.append(el("span",{className:"muted"},state.user.email));const out=el("button",{},"Выйти");out.onclick=logout;top.append(out);}shell.append(top);
- if(!state.user){const box=el("form",{className:"panel auth"});box.append(el("h1",{},"Вход в NEXUS"));const email=el("input",{class:"field",type:"email",placeholder:"Электронная почта",required:""});const pass=el("input",{class:"field",type:"password",placeholder:"Пароль (минимум 12 символов)",required:""});const error=el("p",{className:"error"});const login=el("button",{class:"primary",type:"submit"},"Войти");const register=el("button",{type:"button"},"Создать аккаунт");box.append(email,pass,login,register,error);box.onsubmit=async e=>{e.preventDefault();try{await authenticate("/api/auth/login",email.value,pass.value,error);}catch(x){error.textContent=x.message;}};register.onclick=async()=>{try{await authenticate("/api/auth/register",email.value,pass.value,error);}catch(x){error.textContent=x.message;}};shell.append(box);app.append(shell);return;}
- const history=el("div",{className:"panel"});history.append(el("strong",{},"Диалоги"));const row=el("div",{className:"history"});for(const item of state.history){const b=el("button",{},item.title);b.onclick=()=>loadConversation(item.id);row.append(b);}history.append(row);shell.append(history);
- const messages=el("div",{className:"messages panel",id:"messages"});for(const m of state.messages){const bubble=el("article",{className:"message "+m.role},m.content);messages.append(bubble);}shell.append(messages);
- const form=el("form",{className:"panel composer"});const input=el("textarea",{placeholder:"Напиши сообщение…",required:""});const actions=el("div",{className:"actions"});const status=el("span",{className:"status"},state.streaming?"Генерация…":"Готов к работе");const send=el("button",{class:"primary",type:"submit"},"Отправить");const stop=el("button",{type:"button"},"Stop");stop.disabled=!state.streaming;stop.onclick=stopGeneration;actions.append(status,send,stop);form.append(input,actions);form.onsubmit=async e=>{e.preventDefault();const text=input.value.trim();if(!text||state.streaming)return;input.value="";await sendMessage(text,status);};shell.append(form);app.append(shell);messages.scrollTop=messages.scrollHeight;
+const state = {
+  user: null, csrfToken: null, conversationId: null, operationId: null,
+  streaming: false, completing: false, messages: [], history: [], pending: null,
+  error: ""
+};
+const app = document.querySelector("#app");
+const PENDING_KEY = "nexus.pendingOperation.v1";
+const el = (tag, attrs = {}, text = "") => {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "className") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  if (text) node.textContent = text;
+  return node;
+};
+async function api(url, options = {}) {
+  const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
+  if (state.csrfToken) headers["X-CSRF-Token"] = state.csrfToken;
+  const response = await fetch(url, { credentials: "include", ...options, headers });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.message || "Ошибка запроса: " + response.status), { status: response.status, payload: data });
+  return data;
 }
-async function authenticate(path,email,password,error){const data=await api(path,{method:"POST",body:JSON.stringify({email,password})});state.user=data.user;state.csrfToken=data.csrfToken||null;await refreshHistory();render();}
-async function restore(){try{const data=await api("/api/auth/session");state.user=data.user;state.csrfToken=data.csrfToken;await refreshHistory();}catch(e){if(!String(e.message).includes("401"))console.warn("Session restore unavailable",e);}render();}
-async function refreshHistory(){try{const data=await api("/api/conversations");state.history=data.conversations||[];}catch{state.history=[];}}
-async function loadConversation(id){state.conversationId=id;const data=await api("/api/conversations/"+id+"/messages");state.messages=data.messages||[];render();}
-async function sendMessage(text,status){const operationId=crypto.randomUUID();state.operationId=operationId;state.streaming=true;state.messages.push({role:"user",content:text});state.messages.push({role:"assistant",content:""});render();const assistant=state.messages[state.messages.length-1];try{const response=await fetch("/api/chat",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(state.csrfToken?{"X-CSRF-Token":state.csrfToken}:{})},body:JSON.stringify({text,operationId,conversationId:state.conversationId})});if(!response.ok){const e=await response.json();throw new Error(e.message||"Ошибка генерации");}const reader=response.body.getReader(),decoder=new TextDecoder();let buffer="";while(true){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const frames=buffer.split(/\r?\n\r?\n/);buffer=frames.pop()||"";for(const frame of frames){const event=frame.match(/^event: (.+)$/m)?.[1];const line=frame.match(/^data: (.+)$/m)?.[1];if(!line)continue;const data=JSON.parse(line);if(event==="start")state.conversationId=data.conversationId;if(event==="delta")assistant.content+=data.text;if(event==="error")throw new Error(data.message);}}}catch(e){assistant.content+="\n\n[Соединение прервано. Операция требует сверки.]";status.textContent=e.message;}finally{state.streaming=false;await refreshHistory();render();}}
-async function stopGeneration(){if(!state.operationId)return;try{await api("/api/chat/stop",{method:"POST",body:JSON.stringify({operationId:state.operationId})});}catch(e){console.error(e);} }
-async function logout(){try{await api("/api/auth/logout",{method:"POST",body:"{}"});}finally{state.user=null;state.csrfToken=null;state.messages=[];state.history=[];render();}}
+function savePending(pending) {
+  state.pending = pending;
+  if (pending) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  else sessionStorage.removeItem(PENDING_KEY);
+}
+function readPending() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+    return value && typeof value.operationId === "string" ? value : null;
+  } catch { return null; }
+}
+function render() {
+  app.replaceChildren();
+  const shell = el("section", { className: "shell" });
+  const top = el("header", { className: "top" });
+  top.append(el("div", { className: "brand" }, "NEXUS / AI PRO"));
+  if (state.user) {
+    top.append(el("span", { className: "muted" }, state.user.email));
+    const logoutButton = el("button", {}, "Выйти");
+    logoutButton.onclick = logout;
+    top.append(logoutButton);
+  }
+  shell.append(top);
+  if (!state.user) {
+    const box = el("form", { className: "panel auth" });
+    box.append(el("h1", {}, "Вход в NEXUS"));
+    const email = el("input", { class: "field", type: "email", placeholder: "Электронная почта", required: "" });
+    const password = el("input", { class: "field", type: "password", placeholder: "Пароль (минимум 12 символов)", required: "" });
+    const error = el("p", { className: "error" });
+    const login = el("button", { class: "primary", type: "submit" }, "Войти");
+    const register = el("button", { type: "button" }, "Создать аккаунт");
+    box.append(email, password, login, register, error);
+    box.onsubmit = async event => {
+      event.preventDefault();
+      try { await authenticate("/api/auth/login", email.value, password.value); }
+      catch (err) { error.textContent = err.message; }
+    };
+    register.onclick = async () => {
+      try { await authenticate("/api/auth/register", email.value, password.value); }
+      catch (err) { error.textContent = err.message; }
+    };
+    shell.append(box);
+    app.append(shell);
+    return;
+  }
+  const historyPanel = el("div", { className: "panel" });
+  historyPanel.append(el("strong", {}, "Диалоги"));
+  const historyRow = el("div", { className: "history" });
+  for (const item of state.history) {
+    const button = el("button", {}, item.title);
+    button.onclick = () => loadConversation(item.id);
+    historyRow.append(button);
+  }
+  const newChat = el("button", {}, "Новый диалог");
+  newChat.onclick = () => { state.conversationId = null; state.messages = []; state.error = ""; render(); };
+  historyPanel.append(historyRow, newChat);
+  shell.append(historyPanel);
+
+  const messagePanel = el("div", { className: "messages panel", id: "messages" });
+  for (const message of state.messages) {
+    messagePanel.append(el("article", { className: "message " + message.role }, message.content));
+  }
+  shell.append(messagePanel);
+
+  const form = el("form", { className: "panel composer" });
+  const input = el("textarea", { placeholder: "Напиши сообщение…", required: "" });
+  const actions = el("div", { className: "actions" });
+  const statusText = state.error || (state.completing ? "Сохранение ответа…" : state.streaming ? "Генерация…" : state.pending ? "Операция ожидает сверки" : "Готов к работе");
+  const status = el("span", { className: "status" }, statusText);
+  const send = el("button", { class: "primary", type: "submit" }, "Отправить");
+  send.disabled = state.streaming || state.completing || Boolean(state.pending);
+  const stop = el("button", { type: "button" }, "Stop");
+  stop.disabled = !state.streaming || state.completing;
+  stop.onclick = stopGeneration;
+  actions.append(status, send, stop);
+  form.append(input, actions);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text || state.streaming || state.completing || state.pending) return;
+    input.value = "";
+    await sendMessage(text);
+  };
+  shell.append(form);
+  app.append(shell);
+  messagePanel.scrollTop = messagePanel.scrollHeight;
+}
+async function authenticate(path, email, password) {
+  const data = await api(path, { method: "POST", body: JSON.stringify({ email, password }) });
+  state.user = data.user;
+  state.csrfToken = data.csrfToken || null;
+  await refreshHistory();
+  render();
+  await recoverPending();
+}
+async function restore() {
+  state.pending = readPending();
+  try {
+    const data = await api("/api/auth/session");
+    state.user = data.user;
+    state.csrfToken = data.csrfToken || null;
+    await refreshHistory();
+    if (state.pending?.conversationId) await loadConversation(state.pending.conversationId);
+    await recoverPending();
+  } catch (error) {
+    if (error.status !== 401) console.warn("Session restore unavailable", error);
+  }
+  render();
+}
+async function refreshHistory() {
+  try {
+    const data = await api("/api/conversations");
+    state.history = data.conversations || [];
+  } catch { state.history = []; }
+}
+async function loadConversation(id) {
+  state.conversationId = id;
+  const data = await api("/api/conversations/" + encodeURIComponent(id) + "/messages?afterSequence=0&limit=200");
+  state.messages = data.messages || [];
+  render();
+}
+async function refreshOperation(operationId) {
+  const data = await api("/api/operations/" + encodeURIComponent(operationId));
+  return data.operation;
+}
+async function refreshMessages(conversationId) {
+  if (!conversationId) return;
+  const data = await api("/api/conversations/" + encodeURIComponent(conversationId) + "/messages?afterSequence=0&limit=200");
+  state.conversationId = conversationId;
+  state.messages = data.messages || [];
+  await refreshHistory();
+  render();
+}
+async function reconcile(operationId) {
+  let operation;
+  try { operation = await refreshOperation(operationId); }
+  catch (error) {
+    state.error = error.message;
+    state.pending = readPending();
+    render();
+    return;
+  }
+  if (operation.conversationId) state.conversationId = operation.conversationId;
+  if (operation.status === "running" || operation.status === "created" || operation.status === "reserved" || operation.status === "prepared" || operation.status === "dispatching" || operation.status === "completing") {
+    state.streaming = operation.status !== "completing";
+    state.completing = operation.status === "completing";
+    render();
+    window.setTimeout(() => reconcile(operationId), 1500);
+    return;
+  }
+  state.streaming = false;
+  state.completing = false;
+  if (operation.status === "completed" || operation.status === "failed" || operation.status === "aborted") {
+    savePending(null);
+    state.error = operation.reconciliationStatus === "pending" ? "Операция завершена, но расход ожидает сверки." : "";
+    await refreshMessages(operation.conversationId);
+    return;
+  }
+  state.pending = { ...(readPending() || {}), operationId, conversationId: operation.conversationId, status: operation.status };
+  savePending(state.pending);
+  state.error = "Результат генерации неизвестен. Повторная отправка заблокирована до сверки.";
+  render();
+}
+async function recoverPending() {
+  const pending = state.pending || readPending();
+  if (!pending || !state.user) return;
+  state.pending = pending;
+  state.operationId = pending.operationId;
+  if (pending.conversationId) state.conversationId = pending.conversationId;
+  await reconcile(pending.operationId);
+}
+async function sendMessage(text) {
+  const operationId = crypto.randomUUID();
+  state.operationId = operationId;
+  state.streaming = true;
+  state.completing = false;
+  state.error = "";
+  savePending({ operationId, conversationId: state.conversationId, text, createdAt: new Date().toISOString() });
+  render();
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json", ...(state.csrfToken ? { "X-CSRF-Token": state.csrfToken } : {}) },
+      body: JSON.stringify({ text, operationId, conversationId: state.conversationId })
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.message || "Ошибка генерации: " + response.status);
+    }
+    if (!contentType.includes("text/event-stream")) {
+      const duplicate = await response.json();
+      state.conversationId = duplicate.operation?.conversationId || state.conversationId;
+      await reconcile(operationId);
+      return;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() || "";
+      for (const frame of frames) {
+        const event = frame.match(/^event:\s*(.+)$/m)?.[1];
+        const dataLine = frame.split(/\r?\n/).filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
+        if (!dataLine) continue;
+        const data = JSON.parse(dataLine);
+        if (event === "start") state.conversationId = data.conversationId;
+        if (event === "completing") { state.completing = true; state.streaming = false; render(); }
+        if (event === "delta") {
+          const last = state.messages[state.messages.length - 1];
+          if (last?.role === "assistant") last.content += data.text;
+          render();
+        }
+        if (event === "done") {
+          state.completing = data.status === "completing";
+          if (data.status === "aborted") state.error = "Генерация остановлена. Расход ожидает сверки.";
+        }
+        if (event === "error") state.error = data.message || "Поток прерван.";
+      }
+    }
+    await reconcile(operationId);
+  } catch (error) {
+    state.streaming = false;
+    state.completing = false;
+    state.error = error.message + " Проверяю состояние операции…";
+    render();
+    await reconcile(operationId);
+  }
+}
+async function stopGeneration() {
+  if (!state.operationId || !state.streaming || state.completing) return;
+  try {
+    await api("/api/chat/stop", { method: "POST", body: JSON.stringify({ operationId: state.operationId }) });
+    state.streaming = false;
+    state.error = "Остановка запрошена…";
+    render();
+    await reconcile(state.operationId);
+  } catch (error) {
+    state.error = error.message;
+    render();
+  }
+}
+async function logout() {
+  try { await api("/api/auth/logout", { method: "POST", body: "{}" }); }
+  finally {
+    state.user = null; state.csrfToken = null; state.messages = []; state.history = [];
+    state.streaming = false; state.completing = false;
+    render();
+  }
+}
 restore();
