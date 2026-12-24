@@ -1,7 +1,7 @@
 const state = {
   user: null, csrfToken: null, conversationId: null, operationId: null,
   streaming: false, completing: false, messages: [], history: [], pending: null,
-  error: ""
+  error: "", transport: (window.Capacitor?.isNativePlatform?.() ? "bearer" : "cookie"), accessToken: null, streamAbortController: null
 };
 const app = document.querySelector("#app");
 const PENDING_KEY = "nexus.pendingOperation.v1";
@@ -14,10 +14,13 @@ const el = (tag, attrs = {}, text = "") => {
   if (text) node.textContent = text;
   return node;
 };
+const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\\/+$/, "");
+function apiUrl(path) { return API_BASE_URL ? API_BASE_URL + (path.startsWith("/") ? path : "/" + path) : path; }
 async function api(url, options = {}) {
   const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
-  if (state.csrfToken) headers["X-CSRF-Token"] = state.csrfToken;
-  const response = await fetch(url, { credentials: "include", ...options, headers });
+  if (state.transport === "bearer" && state.accessToken) headers.Authorization = "Bearer " + state.accessToken;
+  if (state.transport === "cookie" && state.csrfToken && ["POST", "PUT", "PATCH", "DELETE"].includes(String(options.method || "GET").toUpperCase())) headers["X-CSRF-Token"] = state.csrfToken;
+  const response = await fetch(apiUrl(url), { ...options, headers, credentials: state.transport === "bearer" ? "omit" : "include" });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(data.message || "Ошибка запроса: " + response.status), { status: response.status, payload: data });
   return data;
@@ -110,7 +113,8 @@ function render() {
   messagePanel.scrollTop = messagePanel.scrollHeight;
 }
 async function authenticate(path, email, password) {
-  const data = await api(path, { method: "POST", body: JSON.stringify({ email, password }) });
+  const data = await api(path, { method: "POST", body: JSON.stringify({ email, password, ...(state.transport === "bearer" ? { transport: "bearer" } : {}) }) });
+  state.accessToken = data.accessToken || state.accessToken;
   state.user = data.user;
   state.csrfToken = data.csrfToken || null;
   await refreshHistory();
@@ -119,6 +123,7 @@ async function authenticate(path, email, password) {
 }
 async function restore() {
   state.pending = readPending();
+  if (state.transport === "bearer" && !state.accessToken) { render(); return; }
   try {
     const data = await api("/api/auth/session");
     state.user = data.user;
@@ -220,9 +225,14 @@ async function sendMessage(text, existingOperationId = null) {
   }
   render();
   try {
-    const response = await fetch("/api/chat", {
-      method: "POST", credentials: "include",
-      headers: { "Content-Type": "application/json", ...(state.csrfToken ? { "X-CSRF-Token": state.csrfToken } : {}) },
+    const controller = new AbortController();
+    state.streamAbortController = controller;
+    const streamHeaders = { "Content-Type": "application/json" };
+    if (state.transport === "bearer" && state.accessToken) streamHeaders.Authorization = "Bearer " + state.accessToken;
+    if (state.transport === "cookie" && state.csrfToken) streamHeaders["X-CSRF-Token"] = state.csrfToken;
+    const response = await fetch(apiUrl("/api/chat"), {
+      method: "POST", credentials: state.transport === "bearer" ? "omit" : "include", signal: controller.signal,
+      headers: streamHeaders,
       body: JSON.stringify({ text, operationId, conversationId: state.conversationId })
     });
     const contentType = response.headers.get("content-type") || "";
@@ -271,25 +281,30 @@ async function sendMessage(text, existingOperationId = null) {
     state.error = error.message + " Проверяю состояние операции…";
     render();
     await reconcile(operationId);
+  } finally {
+    if (state.streamAbortController?.signal.aborted || !state.streaming) state.streamAbortController = null;
   }
 }
 async function stopGeneration() {
   if (!state.operationId || !state.streaming || state.completing) return;
+  const operationId = state.operationId;
   try {
-    await api("/api/chat/stop", { method: "POST", body: JSON.stringify({ operationId: state.operationId }) });
+    // Only abort the local SSE after the backend has accepted the Stop request.
+    await api("/api/chat/stop", { method: "POST", body: JSON.stringify({ operationId }) });
+    state.error = "Остановка подтверждена сервером. Сверяю состояние…";
+    state.streamAbortController?.abort();
     state.streaming = false;
-    state.error = "Остановка запрошена…";
     render();
-    await reconcile(state.operationId);
+    await reconcile(operationId);
   } catch (error) {
-    state.error = error.message;
+    state.error = "Сервер не подтвердил Stop: " + error.message;
     render();
   }
 }
 async function logout() {
   try { await api("/api/auth/logout", { method: "POST", body: "{}" }); }
   finally {
-    state.user = null; state.csrfToken = null; state.messages = []; state.history = [];
+    state.user = null; state.csrfToken = null; state.accessToken = null; state.messages = []; state.history = [];
     state.streaming = false; state.completing = false;
     render();
   }

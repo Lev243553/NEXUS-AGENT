@@ -10,7 +10,7 @@ const PORT = Number(process.env.PORT || 10000);
 const CLODEX_BASE = (process.env.CLODEX_BASE_URL || "https://clodex.xyz/v1").replace(/\/$/, "");
 const MODEL = process.env.CLODEX_MODEL || "gemini-3.1-flash-lite";
 const activeStreams = new Map();
-const origins = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean));
+const origins = new Set(["https://localhost", ...(process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean)]);
 const terminal = new Set(["completed", "failed", "aborted", "RECONCILIATION_REQUIRED"]);
 const appError = (code, message) => ({ code, message });
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -128,6 +128,24 @@ async function persistMessage(message) {
 app.disable("x-powered-by");
 app.use(helmet({ crossOriginEmbedderPolicy: false }));
 app.use(express.json({ limit: "256kb" }));
+
+// Explicit CORS allowlist for browser clients and the Capacitor Android origin.
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && origins.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token");
+    res.setHeader("Access-Control-Max-Age", "600");
+  }
+  if (req.method === "OPTIONS") {
+    if (!origin || !origins.has(origin)) return res.sendStatus(403);
+    return res.sendStatus(204);
+  }
+  next();
+});
 
 app.post("/api/auth/register", async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
