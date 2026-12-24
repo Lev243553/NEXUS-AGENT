@@ -63,7 +63,7 @@ This finding previously used the identifier AUD-07 before Session Security & Abu
 ### AUD-08 — Configuration defaults and operational limits
 **Severity: Medium | Status: partially documented; remaining values TBD**
 
-Starting defaults are now recorded in Technical Specification section 03 and Decision 29: connect timeout 5 s, first-byte response timeout 30 s, total stream deadline 180 s, two retries after the initial attempt, and 250 ms base backoff. Inter-chunk idle timeout, backoff ceiling, request/response size limits, usage/reservation TTL, model synchronization cadence, Free quotas, log retention, allowed ranges, and environment-variable names remain TBD and must not be guessed in code or described as verified.
+Starting defaults are recorded in Technical Specification section 03 and Decision 29, and the Foundation Contract consolidates them into one typed RuntimeConfig. Foundation now defines positive safe-integer validation, the retry range 0..2, and cross-field constraints. Inter-chunk idle timeout still has no approved default and must be supplied as a positive deployment value; backoff ceiling, request/response size limits, usage/reservation TTL, model synchronization cadence, Free daily/monthly quotas, log retention, remaining operational upper bounds, and environment-variable names remain TBD and must not be guessed or described as verified.
 
 ### AUD-09 — Acceptance criteria need traceability to tests
 **Severity: Medium | Area: Section 08 and checklist section 5**
