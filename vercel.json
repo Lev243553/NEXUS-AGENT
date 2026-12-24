@@ -1,10 +1,9 @@
 {
   "version": 2,
-  "buildCommand": "npm run build",
+  "buildCommand": "npm install && npm run build",
   "outputDirectory": "dist",
   "functions": {
     "api/[...path].js": {
-      "runtime": "nodejs22.x",
       "maxDuration": 180
     }
   }
