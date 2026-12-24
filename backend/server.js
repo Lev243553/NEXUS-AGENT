@@ -255,6 +255,7 @@ app.post("/api/chat", auth, async (req, res) => {
     }
     streamState.completing = true;
     op = await updateOperation(op, { lifecycle: "completing" });
+    emit(res, "completing", { operationId });
     const assistant = { id: randomUUID(), conversationId: conversation.id, userId: req.user.id, operationId, role: "assistant", content: answer, createdAt: new Date().toISOString() };
     await persistMessage(assistant);
     op = await updateOperation(op, { lifecycle: "completed", completedAt: new Date().toISOString(), reconciliationStatus: "none", deliveryUncertain: false });
