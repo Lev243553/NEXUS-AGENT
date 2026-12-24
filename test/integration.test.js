@@ -34,6 +34,8 @@ async function createHarness(t) {
   let mode = "normal";
   let providerRequests = 0;
   let providerClosed = false;
+  let preStreamDelayMs = 0;
+  let completingDelayMs = 0;
   const provider = http.createServer((req, res) => {
     providerRequests++;
     req.resume();
@@ -63,7 +65,9 @@ async function createHarness(t) {
         CLODEX_BASE_URL: providerUrl,
         CLODEX_API_KEY: "integration-test-provider-key",
         ALLOWED_ORIGINS: ORIGIN,
-        NODE_ENV: "test"
+        NODE_ENV: "test",
+        NEXUS_TEST_PRE_STREAM_DELAY_MS: String(preStreamDelayMs),
+        NEXUS_TEST_COMPLETING_DELAY_MS: String(completingDelayMs)
       },
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -117,6 +121,12 @@ async function createHarness(t) {
     setMode(value) { mode = value; },
     get providerRequests() { return providerRequests; },
     async restart() { await stop(); await start(); },
+    async restartWithDelays(preStream, completing) {
+      preStreamDelayMs = preStream;
+      completingDelayMs = completing;
+      await stop();
+      await start();
+    },
     async stopBackend() { await stop(); }
   };
 }
@@ -336,4 +346,72 @@ test("provider rejection before SSE start is a safe terminal failure", async () 
   const status = await h.api("/api/operations/" + operationId, { headers: h.authHeaders(account.accessToken) });
   assert.equal((await status.json()).operation.status, "failed");
   assert.equal(h.providerRequests, 1);
+});
+
+test("Stop arriving before active stream registration prevents provider dispatch", async () => {
+  const account = await h.register();
+  await h.restartWithDelays(500, 0);
+  const operationId = "operation-stop-before-stream-0001";
+  const chatPromise = h.api("/api/chat", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ text: "stop before provider dispatch", operationId })
+  });
+
+  let found = false;
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const status = await h.api("/api/operations/" + operationId, { headers: h.authHeaders(account.accessToken) });
+    if (status.ok) { found = true; break; }
+    await wait(10);
+  }
+  assert.equal(found, true, "operation must be persisted before the Stop race");
+  const stop = await h.api("/api/chat/stop", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ operationId })
+  });
+  assert.equal(stop.status, 202);
+
+  const chat = await chatPromise;
+  assert.equal(chat.status, 200);
+  assert.equal((await chat.json()).operation.status, "aborted");
+  assert.equal(h.providerRequests, 0, "provider must not receive a stopped pre-dispatch operation");
+  const repeatedStop = await h.api("/api/chat/stop", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ operationId })
+  });
+  assert.equal(repeatedStop.status, 200);
+});
+
+test("Stop during completing is idempotent and cannot interrupt finalization", async () => {
+  const account = await h.register();
+  await h.restartWithDelays(0, 500);
+  const operationId = "operation-stop-completing-0001";
+  const response = await h.api("/api/chat", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ text: "complete normally", operationId })
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let wire = "";
+  while (!wire.includes("event: completing")) {
+    const part = await reader.read();
+    assert.equal(part.done, false, "stream ended before completing");
+    wire += decoder.decode(part.value);
+  }
+
+  const stop = await h.api("/api/chat/stop", {
+    method: "POST", headers: h.authHeaders(account.accessToken),
+    body: JSON.stringify({ operationId })
+  });
+  assert.equal(stop.status, 200);
+  const stopBody = await stop.json();
+  assert.equal(stopBody.idempotent, true);
+  assert.equal(stopBody.operation.status, "completing");
+
+  while (true) {
+    const part = await reader.read();
+    if (part.done) break;
+  }
+  const status = await h.api("/api/operations/" + operationId, { headers: h.authHeaders(account.accessToken) });
+  assert.equal((await status.json()).operation.status, "completed");
 });
