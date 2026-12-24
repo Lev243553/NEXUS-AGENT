@@ -5,14 +5,15 @@ This is a documentation status record, not a test report.
 
 | Item | Status |
 |---|---|
-| Technical Specification v1.0, sections 01–10 | Architecturally agreed |
+| Technical Specification v1.0, sections 01–12 | Architecturally agreed |
+| Foundation Contract v1.0 | Documented on isolated documentation branch; implementation/validators/tests not started |
 | Architecture review | Completed |
 | Implementation Readiness Checklist v1.0 | Architecturally agreed, retry/SSE boundary included |
 | Sprint 1A | Architecturally approved |
 | Sprint 1B Revision 2.3 | Frozen; files must not be modified |
 | Seven npm checks | Awaiting actual command output; not marked passed |
 | Sprint 1C | Closed; do not open without completion of seven checks and separate authorization |
-| MVP 1.0 implementation | Not declared started |
+| MVP 1.0 implementation | Not declared started; Foundation documentation does not start implementation |
 | GitHub documentation update | Prepared on isolated documentation branch; see branch status in commit history |
 
 ## Non-negotiable controls
