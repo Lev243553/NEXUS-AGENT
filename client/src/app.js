@@ -159,8 +159,13 @@ async function reconcile(operationId) {
   let operation;
   try { operation = await refreshOperation(operationId); }
   catch (error) {
+    const pending = readPending();
+    if (error.status === 404 && pending?.text) {
+      await sendMessage(pending.text, operationId);
+      return;
+    }
     state.error = error.message;
-    state.pending = readPending();
+    state.pending = pending;
     render();
     return;
   }
@@ -193,15 +198,17 @@ async function recoverPending() {
   if (pending.conversationId) state.conversationId = pending.conversationId;
   await reconcile(pending.operationId);
 }
-async function sendMessage(text) {
-  const operationId = crypto.randomUUID();
+async function sendMessage(text, existingOperationId = null) {
+  const operationId = existingOperationId || crypto.randomUUID();
   state.operationId = operationId;
   state.streaming = true;
   state.completing = false;
   state.error = "";
   savePending({ operationId, conversationId: state.conversationId, text, createdAt: new Date().toISOString() });
-  state.messages.push({ role: "user", content: text });
-  state.messages.push({ role: "assistant", content: "" });
+  if (!state.messages.some(message => message.operationId === operationId && message.role === "user")) {
+    state.messages.push({ role: "user", content: text, operationId });
+    state.messages.push({ role: "assistant", content: "", operationId });
+  }
   render();
   try {
     const response = await fetch("/api/chat", {
@@ -238,7 +245,7 @@ async function sendMessage(text) {
         if (event === "completing") { state.completing = true; state.streaming = false; render(); }
         if (event === "delta") {
           const last = state.messages[state.messages.length - 1];
-          if (last?.role === "assistant") last.content += data.text;
+          if (last?.role === "assistant" && last.operationId === operationId) last.content += data.text;
           render();
         }
         if (event === "done") {
