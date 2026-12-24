@@ -8,6 +8,7 @@ const app = express(); const store = new StorageRepository();
 const PORT = Number(process.env.PORT || 10000);
 const CLODEX_BASE = (process.env.CLODEX_BASE_URL || "https://clodex.xyz/v1").replace(/\/$/, "");
 const MODEL = process.env.CLODEX_MODEL || "gemini-3.1-flash-lite";
+const activeStreams = new Map();
 const origins = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean));
 app.disable("x-powered-by"); app.use(helmet({ crossOriginEmbedderPolicy: false })); app.use(express.json({ limit: "256kb" }));
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -71,7 +72,7 @@ app.post("/api/chat",auth,async(req,res)=>{
   const userMessage={id:randomUUID(),conversationId:conv.id,userId:req.user.id,operationId,role:"user",content:text,sequence:Date.now(),createdAt:new Date().toISOString()};
   await store.update("messages","conversation:"+conv.id,rows=>rows.push(userMessage));
   op.lifecycle="RESERVED"; await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});
-  const controller=new AbortController(); req.on("close",()=>{if(!res.writableEnded)controller.abort();});
+  const controller=new AbortController(); activeStreams.set(operationId,{controller,userId:req.user.id}); res.on("close",()=>{if(!res.writableEnded)controller.abort(); activeStreams.delete(operationId);});
   try {
     op.lifecycle="PREPARED"; op.lifecycle="DISPATCHING"; await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});
     const upstream=await fetch(CLODEX_BASE+"/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+process.env.CLODEX_API_KEY,"Content-Type":"application/json",Accept:"text/event-stream"},body:JSON.stringify({model:process.env.CLODEX_MODEL||"gemini-3.1-flash-lite",stream:true,messages:[{role:"user",content:text}]}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)])});
@@ -89,6 +90,7 @@ app.post("/api/chat",auth,async(req,res)=>{
     await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});emit("done",{operationId,messageId:assistant.id});res.end();
   } catch { op.lifecycle="RECONCILIATION_REQUIRED";op.reconciliationStatus="pending";await store.update("operations","operation:"+operationId,rows=>{const x=rows.find(o=>o.id===op.id);Object.assign(x,op);});if(!res.headersSent)apiError(res,503,"PROVIDER_UNAVAILABLE","Не удалось завершить запрос.");else if(!res.destroyed){res.write("event: error\ndata: "+JSON.stringify({code:"PROVIDER_UNAVAILABLE",message:"Поток прерван."})+"\n\n");res.end();} }
 });
+app.post("/api/chat/stop",auth,async(req,res)=>{const id=String(req.body?.operationId||"");const stream=activeStreams.get(id);if(stream&&stream.userId===req.user.id){stream.controller.abort();return res.json({ok:true,status:"aborting"});}const op=(await store.read("operations")).find(x=>x.operationId===id&&x.userId===req.user.id);if(!op)return apiError(res,404,"NOT_FOUND","Операция не найдена.");return res.json({ok:true,status:op.lifecycle.toLowerCase()});});
 app.get("/api/operations/:id",auth,async(req,res)=>{const op=(await store.read("operations")).find(o=>o.operationId===req.params.id&&o.userId===req.user.id);if(!op)return apiError(res,404,"NOT_FOUND","Операция не найдена.");res.json({operationId:op.operationId,conversationId:op.conversationId,status:op.lifecycle.toLowerCase(),reconciliationStatus:op.reconciliationStatus,createdAt:op.createdAt,completedAt:op.completedAt||null});});
 app.get("/api/conversations/:id/messages",auth,async(req,res)=>{const c=(await store.read("conversations")).find(x=>x.id===req.params.id&&x.userId===req.user.id);if(!c)return apiError(res,404,"NOT_FOUND","Диалог не найден.");const messages=(await store.read("messages")).filter(m=>m.conversationId===c.id&&m.userId===req.user.id).sort((a,b)=>a.sequence-b.sequence);res.json({messages});});
 await store.init(); app.listen(PORT,"0.0.0.0",()=>console.log("NEXUS vertical API listening on "+PORT));
