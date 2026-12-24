@@ -1,8 +1,39 @@
 import express from "express";
 import helmet from "helmet";
-import argon2 from "argon2";
-import { randomBytes, createHash, randomUUID } from "node:crypto";
+import { randomBytes, createHash, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { StorageRepository } from "./storage.js";
+
+const scrypt = promisify(scryptCallback);
+let argon2ModulePromise;
+async function optionalArgon2() {
+  if (!argon2ModulePromise) argon2ModulePromise = import("argon2").then(module => module.default || module).catch(() => null);
+  return argon2ModulePromise;
+}
+async function hashPassword(password) {
+  const argon2 = await optionalArgon2();
+  if (argon2) {
+    try { return await argon2.hash(password, { type: argon2.argon2id }); } catch { /* Native bindings may be unavailable in serverless runtimes. */ }
+  }
+  const salt = randomBytes(16);
+  const key = await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return "scrypt$" + salt.toString("hex") + "$" + Buffer.from(key).toString("hex");
+}
+async function verifyPassword(encoded, password) {
+  if (typeof encoded !== "string") return false;
+  if (encoded.startsWith("scrypt$")) {
+    const [, saltHex, keyHex] = encoded.split("$");
+    if (!/^[a-f0-9]{32}$/i.test(saltHex || "") || !/^[a-f0-9]{128}$/i.test(keyHex || "")) return false;
+    const expected = Buffer.from(keyHex, "hex");
+    const actual = Buffer.from(await scrypt(password, Buffer.from(saltHex, "hex"), expected.length, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }));
+    return timingSafeEqual(actual, expected);
+  }
+  if (encoded.startsWith("$argon2")) {
+    const argon2 = await optionalArgon2();
+    return argon2 ? argon2.verify(encoded, password) : false;
+  }
+  return false;
+}
 
 const app = express();
 const store = new StorageRepository();
@@ -152,7 +183,7 @@ app.post("/api/auth/register", async (req, res) => {
   const password = String(req.body?.password || "");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12) return apiError(res, 400, "VALIDATION_ERROR", "Укажи корректную почту и пароль не короче 12 символов.");
   try {
-    const user = { id: randomUUID(), email, passwordHash: await argon2.hash(password, { type: argon2.argon2id }), status: "active", createdAt: new Date().toISOString() };
+    const user = { id: randomUUID(), email, passwordHash: await hashPassword(password), status: "active", createdAt: new Date().toISOString() };
     let conflict = false;
     await store.update("users", "users", rows => { if (rows.some(x => x.email === email)) conflict = true; else rows.push(user); });
     if (conflict) return apiError(res, 409, "CONFLICT", "Не удалось создать аккаунт с этими данными.");
@@ -164,7 +195,7 @@ app.post("/api/auth/login", async (req, res) => {
   const password = String(req.body?.password || "");
   try {
     const user = (await store.read("users")).find(x => x.email === email);
-    if (!user || !(await argon2.verify(user.passwordHash, password))) return apiError(res, 401, "UNAUTHORIZED", "Неверные учётные данные.");
+    if (!user || !(await verifyPassword(user.passwordHash, password))) return apiError(res, 401, "UNAUTHORIZED", "Неверные учётные данные.");
     return createSession(user, req, res);
   } catch { return apiError(res, 500, "INTERNAL_ERROR", "Не удалось выполнить вход."); }
 });
