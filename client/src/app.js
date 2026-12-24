@@ -181,8 +181,16 @@ async function reconcile(operationId) {
   state.streaming = false;
   state.completing = false;
   if (operation.status === "completed" || operation.status === "failed" || operation.status === "aborted") {
+    if (operation.reconciliationStatus === "pending") {
+      state.pending = { ...(readPending() || {}), operationId, conversationId: operation.conversationId, status: operation.status };
+      savePending(state.pending);
+      state.error = "Операция завершена, но расход ожидает сверки. Новые генерации заблокированы.";
+      if (operation.conversationId) await refreshMessages(operation.conversationId);
+      else render();
+      return;
+    }
     savePending(null);
-    state.error = operation.reconciliationStatus === "pending" ? "Операция завершена, но расход ожидает сверки." : "";
+    state.error = "";
     await refreshMessages(operation.conversationId);
     return;
   }
