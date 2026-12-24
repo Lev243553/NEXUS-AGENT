@@ -24,7 +24,7 @@ NEXUS AI PRO — модульная AI-платформа с собственн�
 
 ## 02. Общие идентификаторы и типы
 
-Единый словарь: `userId`, `publicId`, `requestId`, `messageId`, `conversationId`, `projectId`, `versionId`, `version`, `operationId`, `reservationId`, `subscriptionId`, `createdAt`, `updatedAt`. Временные метки — UTC ISO 8601 с суффиксом `Z`; формат валидируется на границах API и repository, поскольку тип `string` сам по себе формат не гарантирует.
+Единый словарь идентификаторов: `userId`, `publicId`, `requestId`, `messageId`, `conversationId`, `projectId`, `versionId`, `operationId`, `reservationId`, `subscriptionId`. Все NEXUS-owned IDs — строки канонического lowercase UUIDv7; генерация серверная, runtime-валидация обязательна на API/repository boundaries. Внешние provider IDs остаются opaque server-only strings. Внутренние timestamps — UTC ISO 8601 с `Z`; входной parser требует явную timezone (`Z` или числовое смещение), нормализует её к UTC и отвергает локальные даты/значения без timezone. Полная матрица — `FOUNDATION_CONTRACT_V1.md`.
 
 ### Публичный и внутренний каталог моделей
 
@@ -191,7 +191,7 @@ User Stop (`POST /api/chat/stop`) проверяет владельца запр
 | `maxRetriesBeforeStart` | 2 | Число повторов после первой попытки; максимум 3 upstream-попытки суммарно, только до клиентского SSE `start` и при доказанной безопасности повтора |
 | `retryBaseDelayMs` | 250 ms | Базовая задержка exponential backoff с jitter |
 
-Параметры конфигурируемы; значения являются стартовыми defaults, а не результатами нагрузочного тестирования. `interChunkIdleTimeoutMs` — отдельный таймаут максимальной паузы между чанками после начала upstream-потока; его значение остаётся TBD и не подменяется `responseTimeoutMs`. Верхний предел backoff, размеры запросов/ответов, Free quotas и другие неутверждённые operational limits остаются TBD до отдельной фиксации. Лимиты active streams, generation/Stop и session lifetime определяются разделами 11–12 и принятыми решениями AUD-06/AUD-07; здесь они не переопределяются.
+Параметры конфигурируемы; значения являются стартовыми defaults, а не результатами нагрузочного тестирования. Все параметры собираются в одном типизированном `RuntimeConfig`; модули не дублируют константы. `interChunkIdleTimeoutMs` остаётся TBD и должен быть явно задан положительным deployment value до запуска stream runtime; он не подменяется `responseTimeoutMs`. Начальные лимиты AUD-07: 2 активных stream на пользователя, 1 на сессию, 10 generation requests/minute и 10 реальных Stop cancellations/minute как anti-abuse threshold; необходимая отмена владельцем не блокируется только из-за threshold. Session lifetime AUD-06: idle 30 минут и absolute 7 дней. Полные defaults, межполевые проверки и startup-fail правила — `FOUNDATION_CONTRACT_V1.md` section 9. Free daily/monthly quotas и другие неутверждённые operational limits остаются TBD.
 
 ### Stop и disconnect
 
@@ -222,9 +222,9 @@ SiteVersion неизменяема; уникальность `(projectId, versio
 
 ## 05. Storage, квоты и биллинг
 
-Архитектурные сервисы: `StorageRepository`, Entitlement Service, Usage Ledger / `UsageReservation`, Billing Service и Webhook Handler.
+Архитектурные сервисы MVP 1.0: `StorageRepository`, Free Entitlement check и минимальный operation-usage record. В MVP `UsageReservation` имеет статусы `reserved`, `committed`, `released` и обеспечивает идемпотентность `(userId, operationId)` и запись достоверного `ActualUsage`; это не денежная резервация и не финансовый ledger. Допустимы только переходы `reserved -> committed` и `reserved -> released`; повтор операции не запускает вторую генерацию. Неоднозначный исход после передачи запроса провайдеру не считается доказательством отсутствия usage и требует сверки.
 
-`UsageReservation` имеет статусы `reserved`, `committed`, `released`; разрешены только переходы `reserved -> committed` и `reserved -> released`. Используется TTL `expiresAt`; очистка допускается lazy или background. `operationId` уникален в пределах `userId`; повтор операции возвращает существующий результат и не списывает повторно.
+Paid usage settlement, тарифные списания, subscriptions, payments и webhook handler относятся к релизу 1.2. MVP Free quotas (дневные/месячные) остаются TBD; не подменять их выдуманными числами. Наличие будущих billing types не активирует биллинг в MVP.
 
 ### JSON Storage durability and recovery (MVP single-process)
 
@@ -255,10 +255,11 @@ PaymentEvent уникален по `(provider, providerEventId)`, содержи
 | `STREAM_ABORTED` | terminal SSE error | Отмена пользователем |
 | `STREAM_TIMEOUT` | terminal SSE error | Превышен timeout |
 | `UPSTREAM_ERROR` | terminal SSE error | Ошибка провайдера/неполный поток |
-| `STORAGE_ERROR` | terminal SSE error | Ошибка сохранения после start |
+| `RATE_LIMITED` | 429 HTTP | Превышен применимый rate limit; `Retry-After` где применимо |
+| `STORAGE_ERROR` | 500 HTTP до SSE start; terminal SSE error после start | Ошибка чтения/валидации/сохранения storage |
 | `INTERNAL_SERVER_ERROR` | 500 HTTP | Непредвиденная серверная ошибка |
 
-До SSE start используется HTTP APIError. После start — ровно одно terminal SSE error, если соединение открыто. Публичные сообщения безопасны; внутренние детали остаются в логах.
+До SSE start используется HTTP APIError с нормализованными `status`, `code`, безопасным `message` и обязательным `requestId`. После start — ровно одно terminal SSE error, если соединение открыто. `RATE_LIMITED` использует HTTP 429; storage failure до start — HTTP 500, после start — terminal SSE `STORAGE_ERROR`. Публичные `message/details` формируются по allowlist; stack trace, credentials и raw upstream payload запрещены.
 
 ## 07. Безопасность
 
