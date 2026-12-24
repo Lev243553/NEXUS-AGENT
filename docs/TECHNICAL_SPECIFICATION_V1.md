@@ -1,7 +1,7 @@
 # NEXUS AI PRO — Technical Specification v1.0
 
 **Статус:** архитектурно согласована.  
-**Объём:** разделы 01–10.  
+**Объём:** разделы 01–12.  
 **Важно:** документ фиксирует целевую архитектуру, а не утверждает, что описанная система уже реализована.
 
 ## 01. Назначение, архитектура и границы релизов
@@ -326,3 +326,54 @@ Session revocation or expiry signals cancellation to each active stream associat
 The `completing` state is a commit boundary. If the stream has already transitioned from `running` to `completing`, revocation/expiry must not roll it back to `aborted` or discard an answer whose persistence is in progress. The operation proceeds to `completed` after successful persistence or `failed` if persistence/completion fails, according to the existing ActiveStreamStatus rules. The terminal SSE outcome follows that winning completion result, provided the connection remains open. All cancellation and terminal-event paths remain idempotent; completed, aborted, and failed streams are not transitioned again.
 
 A new `POST /api/chat/stop` request is authenticated independently. If its session is revoked or expired, it returns HTTP 401 with `APIError`; it does not bypass authentication. Any cancellation signal already issued internally remains safe and idempotent.
+
+
+## 12. Session Security & Abuse Protection (AUD-07)
+
+### 12.1. Browser cookie, Origin and CSRF
+
+The browser session cookie is configured with `HttpOnly` and `SameSite=Lax`; `Secure` is mandatory in production. A non-Secure cookie configuration is permitted only for explicitly configured local development and must not be used by production deployments.
+
+For every state-changing request authenticated by the browser cookie (POST, PUT, PATCH, DELETE), the API validates the exact request Origin against an explicit allowlist and applies CSRF protection. These checks occur before any state-changing operation and before an SSE response is started. Authentication failures return HTTP 401; Origin/CSRF failures return HTTP 403, using the standard `APIError` envelope.
+
+The opaque session credential / Session ID must never be placed in a URL, included in an API response, or written to application or security logs. It is transported only through the configured authentication mechanism.
+
+### 12.2. Native Bearer transport
+
+A native client may use a separately configured Bearer transport backed by the same server-side session validation, revocation, expiry, and ownership mechanism defined by AUD-06. CSRF protection is required for cookie-authenticated browser requests and is not applied to Bearer authentication, which is not ambient browser cookie authentication. Bearer credentials remain secret and must not be logged, placed in URLs, or returned in API payloads. Authentication and applicable rate limits remain mandatory.
+
+### 12.3. Brute-force protection, session rotation and security audit
+
+Configurable rate limits apply to login/session creation and repeated failed authentication or authorization attempts. Limits account for both source IP and account identity using separate dimensions so that one dimension cannot be bypassed by changing the other. Public authentication errors use neutral messages and do not reveal whether an account exists.
+
+Session identifiers are rotated after re-authentication and privilege changes. Rotation invalidates the previous credential atomically with activation of the replacement credential; the old credential cannot remain independently usable. Any active streams associated with a revoked old session follow the AUD-06 revocation and cancellation rules. Permanent account lockout is not the sole brute-force defense.
+
+Security audit events are structured and limited to necessary security metadata. They may record event type, timestamp, outcome, safe request metadata, and a one-way derived session reference, but must not contain cookies, raw Session IDs, CSRF tokens, passwords, API keys/provider secrets, Bearer credentials, or user prompt/content. Audit storage must have configurable retention, size limits, and rotation so repeated abusive requests cannot exhaust disk capacity. Access to audit records is restricted.
+
+### 12.4. Stream concurrency and endpoint rate limits
+
+The initial configurable MVP limits are:
+- at most 2 active streams per user;
+- at most 1 active stream per session;
+- at most 10 generation requests per minute;
+- a target threshold of 10 real cancellation requests per minute for `POST /api/chat/stop`.
+
+Authentication, applicable Origin/CSRF checks, ownership, model/release authorization, and applicable rate/concurrency checks are performed before the SSE `start` event. Any pre-start rejection is returned as HTTP `APIError`; rate-limit rejection uses HTTP 429 and a safe public error code such as `RATE_LIMITED`, with `Retry-After` where applicable. No SSE event is emitted for a pre-start rejection.
+
+For `POST /api/chat/stop`, the server validates the authenticated session and verifies ownership (`session.userId`) before reading or acting on the authoritative stream state in `ActiveStreamRuntime`. A request for another user's stream returns the agreed generic HTTP 403 `APIError` without disclosing its owner, status, or other stream details. The server must not expose stream state before ownership has been established.
+
+A repeated Stop by the owner for a stream already in `aborted`, `completed`, `failed`, or `completing` returns HTTP 200 with only the safe current status. This idempotent no-op does not mutate `ActiveStreamRuntime`, emit another SSE event, or consume the real-cancellation rate allowance. Only a request that initiates cancellation of an owned `running` stream counts toward the cancellation threshold.
+
+The cancellation threshold is an abuse-control safeguard, not a reason to leave an authenticated user's owned active stream running: a valid Stop that is required to cancel an active stream must not be blocked solely by the threshold. Excessive attempts may be recorded and monitored, while duplicate no-op requests remain idempotent and do not consume the real-cancellation allowance.
+
+Concurrency-slot reservation and release, and accounting for real cancellation transitions, must be atomic within the API process. Slot reservation occurs before SSE start and is released on every terminal/error/disconnect path in a guaranteed cleanup path (`finally`). The implementation must prevent concurrent requests from exceeding the configured limits.
+
+### 12.5. Logout, revocation and compromised sessions
+
+Logout immediately invalidates the server-side session, prevents further use of its credential, clears the browser cookie where applicable, and signals cancellation to active streams associated with that session through the AUD-06 `ActiveStreamRuntime.abortController` mechanism. Cancellation remains idempotent and does not roll back `completing`; the completion winner proceeds to `completed` or `failed`. Completed, aborted, and failed streams are not transitioned again.
+
+Where a session is suspected or confirmed to be compromised, the system may revoke all sessions belonging to the affected user. Such revocation uses the same server-side invalidation and active-stream cancellation rules. A user-initiated “log out all sessions” or an authorized security response may invoke this operation; suspected compromise must not be represented as confirmed without an explicit security decision.
+
+### 12.6. MVP deployment boundary
+
+For MVP 1.0 using JSON Storage and the in-memory `ActiveStreamRuntime`, rate-limit counters, active-stream counts, concurrency-slot reservations, and cancellation accounting have single-process scope. The MVP does not claim multi-instance coordination or shared global limits. Running multiple API instances against the same JSON data directory remains unsupported. Multi-instance support requires a shared store and atomic cross-instance coordination before it can be enabled.
