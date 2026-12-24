@@ -35,12 +35,10 @@ The shared contract definitions and their constraints were subsequently recorded
 
 The normative `PublicModelInfo` and independent `ModelCatalogEntry` declarations, capability relationship, allowlist serialization rule, and server-only fields are documented in the technical specification and shared contracts. This historical finding is closed; runtime verification remains part of implementation testing.
 
-### AUD-03 — MVP access limits and 1.2 usage reservations need a precise boundary
-**Severity: Medium | Area: checklist section 6, spec section 05**
+### AUD-03 — MVP Free access and 1.2 billing boundary
+**Severity: Medium | Status: closed by the Foundation Contract documentation.**
 
-The checklist includes basic server-side access/limits in MVP 1.0, while the full UsageReservation/ledger and billing services are described in the billing architecture and later release boundary. These statements can coexist, but the distinction is not normative enough to prevent accidental implementation of partial billing in MVP.
-
-**Required resolution:** state explicitly that MVP 1.0 may enforce authentication, entitlement/access rules, and simple server-side request/rate limits, but does not implement paid subscription state, payment processing, webhook handling, token-cost settlement, or the 1.2 reservation ledger unless separately approved. Define the actual MVP Free limits in deployment configuration, or mark them as not yet decided.
+The Foundation Contract now makes the boundary normative: MVP 1.0 includes server-side Free access checks and a minimal idempotent operation record using `UsageReservation`/`ActualUsage`, keyed by `(userId, operationId)`. This record tracks logical operation state and factual usage; it is not monetary reservation, paid settlement, subscription state, payment processing, webhook handling, or the full 1.2 billing ledger. Daily/monthly Free quotas remain TBD and are not guessed. The distinction closes the documentation ambiguity; implementation and runtime verification remain pending.
 
 ### AUD-04 — SSE event payloads and terminal error envelope
 **Severity: High | Status: closed by the accepted SSE contract.**
@@ -87,17 +85,16 @@ The following points were checked and are **not contradictions in the current do
 
 - The PublicModelInfo prose already states that capabilities do not guarantee runtime availability or release permission. The remaining issue is the missing exact type declaration, not absence of that rule.
 - The SiteVersion exception is already explicit in both the specification and checklist. The remaining issue is ensuring the full entity schema and persistence implementation preserve it.
-- The checklist's MVP "basic server-side access/limits" can coexist with 1.2 UsageReservation/billing, provided AUD-03 is resolved as a clear release boundary.
+- The MVP Free access gate and minimal operation-level UsageReservation/ActualUsage record can coexist with 1.2 paid settlement and billing, provided they are explicitly separated as in the Foundation Contract.
 - The Sprint 1B recovery record does not overstate the HTTP 404 checks; it limits the result to the exact paths and refs queried.
 
 ## 5. Remaining documentation closure order
 
-1. Resolve the MVP access/billing boundary (AUD-03).
-2. Complete remaining retry/idempotency implementation evidence (AUD-05) and TBD operational configuration values (AUD-08).
-3. Add acceptance-test traceability (AUD-09).
-4. Define supported-browser preview security validation (AUD-10).
+1. Complete remaining retry/idempotency implementation evidence (AUD-05) and resolve/defer TBD operational configuration values (AUD-08).
+2. Add acceptance-test traceability (AUD-09).
+3. Define supported-browser preview security validation (AUD-10).
 
-AUD-01, AUD-02, AUD-04, AUD-06 and canonical AUD-07 Session Security are closed documentation decisions. The legacy storage AUD-07 label is retired and its contract is recorded in section 05 / Decision 28. These audit statuses do not imply that application code or runtime tests exist.
+AUD-01, AUD-02, AUD-03, AUD-04, AUD-06 and canonical AUD-07 Session Security are closed documentation decisions. The legacy storage AUD-07 label is retired and its contract is recorded in section 05 / Decision 28. These audit statuses do not imply that application code or runtime tests exist.
 
 ## 6. Verified project boundary at audit time
 
@@ -107,3 +104,8 @@ AUD-01, AUD-02, AUD-04, AUD-06 and canonical AUD-07 Session Security are closed 
 - Sprint 1C: closed.
 - MVP 1.0 implementation: not started.
 - This audit: documentation-only; no application source or runtime behavior changed.
+
+
+## 7. Foundation Contract update
+
+`FOUNDATION_CONTRACT_V1.md` now consolidates ID/date formats, ownership and OperationContext, public/internal model catalog boundaries, MVP Free operation accounting, normalized APIError, unified RuntimeConfig and field/config validation. This closes the documentation definition of Foundation; it does not mark implementation, runtime validators, compilation or tests as complete. Inter-chunk idle timeout and Free daily/monthly quotas remain TBD. Sprint 1B remains frozen, Sprint 1C remains closed, seven npm checks remain unverified, and MVP implementation remains not started.
