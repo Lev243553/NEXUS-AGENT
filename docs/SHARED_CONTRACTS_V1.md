@@ -1,26 +1,30 @@
 # NEXUS AI PRO v1.0 — Shared TypeScript Contracts
 
-**Статус:** документационное уточнение AUD-01 и AUD-02.  
+**Статус:** нормативные shared TypeScript contracts, синхронизированные с Foundation Contract v1.0.  
 **Назначение:** нормативная схема общих контрактов для последующей реализации.  
 **Границы:** документ не означает, что контракты реализованы или проверены компилятором. Он не меняет исходники Sprint 1B Revision 2.3, не открывает Sprint 1C и не активирует функции будущих релизов.
 
 ## 1. Нормативные правила типов
 
-- Все идентификаторы в API и хранилище представлены строками. Значения генерируются и проверяются сервером; клиентские идентификаторы не являются доказательством владения.
-- Временные метки передаются как UTC ISO 8601 строки с суффиксом `Z`. Тип TypeScript сам по себе формат не гарантирует: входные значения валидируются на границах API и repository.
+- Все NEXUS-owned идентификаторы представлены строками канонического UUIDv7 в lowercase; генерация выполняется сервером, формат проверяется на API/repository boundaries. Внешние provider IDs остаются opaque server-only strings и не обязаны быть UUIDv7.
+- Внутренние и persisted timestamps нормализуются к UTC ISO 8601 с суффиксом `Z`. Парсер требует явную timezone (`Z` или числовое смещение), нормализует значение в UTC и отвергает строки без timezone/локальное время.
 - Все поля интерфейсов ниже обязательны, если явно не помечены `?`. Отсутствующее значение не подменяется пустой строкой или нулём.
 - `BaseEntity` предназначен только для изменяемых сущностей. Неизменяемые записи не должны получать искусственный `updatedAt`.
 - Схемы описывают доменные данные. Runtime-объекты, секреты провайдера и инфраструктурные объекты не сериализуются в публичный API.
 
 ```ts
 export type ISODateString = string;
-export type EntityId = string;
-export type UserId = string;
-export type RequestId = string;
-export type PublicModelId = string;
-export type OperationId = string;
-export type SubscriptionId = string;
-export type ProjectId = string;
+export type EntityId = string; // canonical lowercase UUIDv7 at runtime
+export type UserId = EntityId;
+export type RequestId = EntityId;
+export type MessageId = EntityId;
+export type ConversationId = EntityId;
+export type PublicModelId = EntityId;
+export type OperationId = EntityId;
+export type ReservationId = EntityId;
+export type SubscriptionId = EntityId;
+export type ProjectId = EntityId;
+export type VersionId = EntityId;
 
 export interface BaseEntity {
   id: EntityId;
@@ -109,10 +113,16 @@ export interface ModelSelection {
   capability: PublicModelCapability;
 }
 
+export type AuthTransport = 'cookie' | 'bearer';
+
 export interface OperationContext {
   userId: UserId;
   requestId: RequestId;
   operationId: OperationId;
+  authTransport: AuthTransport;
+  sessionRef: string; // one-way derived reference; never a raw session credential
+  receivedAt: ISODateString;
+  startedAt: ISODateString;
 }
 ```
 
@@ -199,7 +209,7 @@ export interface PaymentEvent extends BaseEntity {
 - PaymentEvent deduplication key: `(provider, providerEventId)`. `providerOccurredAt` нужен для обработки событий не по порядку.
 - Канонические статусы Subscription остаются `active | past_due | canceled | expired`. Grace period выражается датой `gracePeriodEndsAt`, а не новым статусом, чтобы не расходиться с текущей спецификацией.
 
-Полноценные reservations, subscriptions и webhook processing относятся к релизу 1.2. Наличие типов не включает биллинг в MVP 1.0.
+В MVP 1.0 `UsageReservation` используется только как минимальная идемпотентная запись логической операции и фактического usage; это не денежная резервация и не финансовый ledger. Paid usage settlement, тарифные списания, subscriptions, payments и webhook processing относятся к релизу 1.2. Наличие типов само по себе не активирует функции будущих релизов.
 
 ## 6. Site Builder entities (release 1.1)
 
@@ -257,11 +267,24 @@ export interface ActiveStreamRuntime {
 ## 8. API errors
 
 ```ts
+export type APIErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'RATE_LIMITED'
+  | 'STORAGE_ERROR'
+  | 'INTERNAL_SERVER_ERROR';
+
+export type APIErrorStatus = 400 | 401 | 403 | 404 | 409 | 429 | 500;
+
 export interface APIError {
-  code: string;
+  status: APIErrorStatus;
+  code: APIErrorCode;
   message: string;
-  requestId?: RequestId;
-  details?: Record<string, unknown>;
+  requestId: RequestId;
+  details?: Record<string, string | number | boolean | string[]>;
 }
 ```
 
@@ -284,3 +307,12 @@ export interface APIError {
 Этот файл дополняет `TECHNICAL_SPECIFICATION_V1.md`, `IMPLEMENTATION_READINESS_CHECKLIST_V1.md`, `DECISIONS.md` и `AUDIT_V1.md`. После принятия его положения следует синхронно отразить в основной спецификации/решениях отдельным документационным изменением.
 
 Никакие исходники Sprint 1B Revision 2.3 не изменялись. Sprint 1C остаётся закрытым. Ветка `main` не затрагивается. Никакие тесты, сборки или npm-команды не запускались в рамках этого документа.
+
+
+## 11. Foundation Runtime Config and validation
+
+The single typed `RuntimeConfig` shape, defaults, cross-field validation and startup-fail behavior are normative in `FOUNDATION_CONTRACT_V1.md` section 9. Modules must consume the shared parsed config rather than define duplicate local constants. `interChunkIdleTimeoutMs` has no approved default and must be explicitly supplied as a positive deployment value before stream runtime starts.
+
+## 12. Identifier and ownership validation
+
+All NEXUS-owned IDs use canonical lowercase UUIDv7 wire format. Runtime validators are required even when TypeScript aliases/brands are used. Ownership is checked by matching the entity's `userId` to the authenticated server-session `userId`; client-supplied `userId` or `ownerId` never establishes authority. Full field-level validation rules are listed in `FOUNDATION_CONTRACT_V1.md` section 10.
