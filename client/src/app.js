@@ -200,6 +200,8 @@ async function sendMessage(text) {
   state.completing = false;
   state.error = "";
   savePending({ operationId, conversationId: state.conversationId, text, createdAt: new Date().toISOString() });
+  state.messages.push({ role: "user", content: text });
+  state.messages.push({ role: "assistant", content: "" });
   render();
   try {
     const response = await fetch("/api/chat", {
