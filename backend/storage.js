@@ -30,7 +30,7 @@ export class StorageRepository {
   constructor(directory = process.env.DATA_DIR || "./data") {
     this.directory = path.resolve(directory);
     this.mutex = new KeyedMutex();
-    const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    const databaseUrl = process.env.STORAGE_POSTGRES_URL || process.env.POSTGRES_URL || process.env.DATABASE_URL;
     this.pool = databaseUrl
       ? new Pool({
           connectionString: databaseUrl,
