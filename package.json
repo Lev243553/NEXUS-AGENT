@@ -8,7 +8,9 @@
     "dev": "vite --config client/vite.config.js --host 0.0.0.0",
     "build": "vite build --config client/vite.config.js",
     "check": "node --check backend/server.js && node --check backend/storage.js && node --check client/src/app.js",
-    "test:integration": "node --test test/integration.test.js"
+    "test:integration": "node --test test/integration.test.js",
+    "android:sync": "npm run build && cap sync android",
+    "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug"
   },
   "engines": {
     "node": ">=20"
@@ -17,9 +19,12 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
-    "argon2": "^0.44.0"
+    "argon2": "^0.44.0",
+    "@capacitor/core": "8.7.1",
+    "@capacitor/android": "8.7.1"
   },
   "devDependencies": {
-    "vite": "^6.4.1"
+    "vite": "^6.4.1",
+    "@capacitor/cli": "8.7.1"
   }
 }

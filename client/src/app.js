@@ -1,7 +1,11 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
+
+const SecureToken = registerPlugin("SecureToken");
+
 const state = {
   user: null, csrfToken: null, conversationId: null, operationId: null,
   streaming: false, completing: false, messages: [], history: [], pending: null,
-  error: "", transport: (window.Capacitor?.isNativePlatform?.() ? "bearer" : "cookie"), accessToken: null, streamAbortController: null
+  error: "", transport: (Capacitor.isNativePlatform() ? "bearer" : "cookie"), accessToken: null, streamAbortController: null
 };
 const app = document.querySelector("#app");
 const PENDING_KEY = "nexus.pendingOperation.v1";
@@ -22,6 +26,12 @@ async function api(url, options = {}) {
   if (state.transport === "cookie" && state.csrfToken && ["POST", "PUT", "PATCH", "DELETE"].includes(String(options.method || "GET").toUpperCase())) headers["X-CSRF-Token"] = state.csrfToken;
   const response = await fetch(apiUrl(url), { ...options, headers, credentials: state.transport === "bearer" ? "omit" : "include" });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && state.transport === "bearer") {
+    state.accessToken = null;
+    state.user = null;
+    await SecureToken.clear().catch(() => {});
+    render();
+  }
   if (!response.ok) throw Object.assign(new Error(data.message || "Ошибка запроса: " + response.status), { status: response.status, payload: data });
   return data;
 }
@@ -115,6 +125,15 @@ function render() {
 async function authenticate(path, email, password) {
   const data = await api(path, { method: "POST", body: JSON.stringify({ email, password, ...(state.transport === "bearer" ? { transport: "bearer" } : {}) }) });
   state.accessToken = data.accessToken || state.accessToken;
+  if (state.transport === "bearer") {
+    if (!state.accessToken) throw new Error("Сервер не вернул Bearer-токен.");
+    try { await SecureToken.save({ token: state.accessToken }); }
+    catch (error) {
+      state.accessToken = null;
+      await SecureToken.clear().catch(() => {});
+      throw new Error("Не удалось сохранить токен в защищённом хранилище Android: " + (error?.message || "ошибка хранилища"));
+    }
+  }
   state.user = data.user;
   state.csrfToken = data.csrfToken || null;
   await refreshHistory();
@@ -123,7 +142,17 @@ async function authenticate(path, email, password) {
 }
 async function restore() {
   state.pending = readPending();
-  if (state.transport === "bearer" && !state.accessToken) { render(); return; }
+  if (state.transport === "bearer") {
+    try {
+      const stored = await SecureToken.get();
+      state.accessToken = stored?.token || null;
+    } catch (error) {
+      state.error = "Защищённое хранилище Android недоступно: " + (error?.message || "ошибка чтения");
+      render();
+      return;
+    }
+    if (!state.accessToken) { render(); return; }
+  }
   try {
     const data = await api("/api/auth/session");
     state.user = data.user;
@@ -305,6 +334,7 @@ async function logout() {
   try { await api("/api/auth/logout", { method: "POST", body: "{}" }); }
   finally {
     state.user = null; state.csrfToken = null; state.accessToken = null; state.messages = []; state.history = [];
+    if (state.transport === "bearer") await SecureToken.clear().catch(() => {});
     state.streaming = false; state.completing = false;
     render();
   }

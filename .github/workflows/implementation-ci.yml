@@ -6,17 +6,77 @@ on:
   pull_request:
     branches:
       - implementation/nexus-ai-pro-v1
+permissions:
+  contents: write
 jobs:
-  web-build-and-static-check:
+  web-and-android-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: npm ci
+      - name: Install dependencies and bootstrap lockfile if needed
+        run: |
+          if node -e "const p=require('./package-lock.json'); process.exit(p.packages?.['node_modules/@capacitor/core'] ? 0 : 1)"; then
+            npm ci
+          else
+            npm install
+          fi
       - run: npm run check
       - run: npm run test:integration
       - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - name: Generate and sync Android project
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+          mkdir -p android/app/src/main/java/ai/nexus/app
+          cp native/android/SecureTokenPlugin.java android/app/src/main/java/ai/nexus/app/SecureTokenPlugin.java
+          cat > android/app/src/main/java/ai/nexus/app/MainActivity.java <<'EOF'
+          package ai.nexus.app;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(SecureTokenPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          EOF
+      - name: Persist generated Android project and lockfile
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json android
+          if ! git diff --cached --quiet; then
+            git commit -m "build: add generated Capacitor Android project [skip ci]"
+            git push origin HEAD:implementation/nexus-ai-pro-v1
+          fi
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-ai-pro-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
