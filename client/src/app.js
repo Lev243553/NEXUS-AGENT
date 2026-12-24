@@ -160,7 +160,8 @@ async function reconcile(operationId) {
   try { operation = await refreshOperation(operationId); }
   catch (error) {
     const pending = readPending();
-    if (error.status === 404 && pending?.text) {
+    if (error.status === 404 && pending?.text && !pending.retryAttempted) {
+      savePending({ ...pending, retryAttempted: true });
       await sendMessage(pending.text, operationId);
       return;
     }
@@ -204,7 +205,7 @@ async function sendMessage(text, existingOperationId = null) {
   state.streaming = true;
   state.completing = false;
   state.error = "";
-  savePending({ operationId, conversationId: state.conversationId, text, createdAt: new Date().toISOString() });
+  savePending({ operationId, conversationId: state.conversationId, text, retryAttempted: Boolean(readPending()?.retryAttempted), createdAt: readPending()?.createdAt || new Date().toISOString() });
   if (!state.messages.some(message => message.operationId === operationId && message.role === "user")) {
     state.messages.push({ role: "user", content: text, operationId });
     state.messages.push({ role: "assistant", content: "", operationId });
