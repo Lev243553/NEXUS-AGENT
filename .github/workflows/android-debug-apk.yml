@@ -43,25 +43,30 @@ jobs:
           cache: npm
 
       - name: Set up Java
+        if: steps.validate.outputs.has_api == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Android SDK
+        if: steps.validate.outputs.has_api == 'true'
         uses: android-actions/setup-android@v3
 
       - name: Validate backend URL
+        id: validate
         shell: bash
         run: |
           if [[ -z "$VITE_API_BASE_URL" ]]; then
-            echo "::error::Provide api_base_url when manually starting the workflow or configure the VITE_API_BASE_URL repository variable."
-            exit 1
+            echo "has_api=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Backend URL is missing. Web checks will run; APK packaging will be skipped."
+            exit 0
           fi
           if [[ ! "$VITE_API_BASE_URL" =~ ^https:// ]]; then
-            echo "::error::VITE_API_BASE_URL must use HTTPS for Android production-like WebView transport."
+            echo "::error::VITE_API_BASE_URL must use HTTPS."
             exit 1
           fi
+          echo "has_api=true" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: npm ci
@@ -75,18 +80,21 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
+        if: steps.validate.outputs.has_api == 'true'
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace --max-workers=2 assembleDebug
 
+        if: steps.validate.outputs.has_api == 'true'
       - name: Verify APK output
         shell: bash
         run: |
           test -s android/app/build/outputs/apk/debug/app-debug.apk
           sha256sum android/app/build/outputs/apk/debug/app-debug.apk
 
+        if: steps.validate.outputs.has_api == 'true'
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:

@@ -1,3 +1,4 @@
+import "./enhancements.js";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 const SecureToken = registerPlugin("SecureToken");

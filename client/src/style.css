@@ -1,1 +1,41 @@
 :root{font-family:Inter,system-ui,sans-serif;color:#eef2ff;background:#090b12;font-synthesis:none;text-rendering:optimizeLegibility;--panel:#111522;--line:#252c3d;--muted:#929bb1;--accent:#9ab8ff}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#1d2945,#090b12 55%)}button,input,textarea{font:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:11px 15px;background:#1b2335;color:#eef2ff}button.primary{background:#dce7ff;color:#101827;border:0;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}.shell{max-width:980px;margin:auto;padding:28px 18px;min-height:100vh;display:flex;flex-direction:column;gap:16px}.top{display:flex;justify-content:space-between;align-items:center}.brand{font-weight:800;letter-spacing:.14em}.panel{background:color-mix(in srgb,var(--panel) 94%,transparent);border:1px solid var(--line);border-radius:20px;padding:18px}.auth{max-width:420px;margin:12vh auto}.auth h1{margin-top:0}.field{width:100%;margin:7px 0 12px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#0b0f19;color:white}.messages{flex:1;min-height:300px;max-height:58vh;overflow:auto;display:flex;flex-direction:column;gap:12px}.message{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;padding:13px 15px;border-radius:15px;max-width:88%;background:#151c2b;border:1px solid var(--line)}.message.user{align-self:flex-end;background:#202d49}.message.assistant{align-self:flex-start}.composer textarea{width:100%;min-height:86px;resize:vertical;background:#0b0f19;color:white;border:1px solid var(--line);border-radius:14px;padding:13px}.actions{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:10px}.muted,.status{color:var(--muted);font-size:13px}.error{color:#ff9d9d}.history{display:flex;gap:8px;flex-wrap:wrap}.history button{font-size:12px}.hidden{display:none}@media(max-width:600px){.shell{padding:14px 10px}.messages{max-height:54vh}.message{max-width:96%}.panel{padding:13px}}
+
+/* NEXUS premium workspace layer */
+:root{--nx-border:rgba(163,185,230,.16)}
+body{background:radial-gradient(ellipse at 50% -18%,rgba(62,91,157,.26),transparent 52%),#080a10}
+.shell{max-width:1480px}
+.top{min-height:54px;padding:4px 2px}
+.brand{font-size:13px;letter-spacing:.18em}
+.panel{background:linear-gradient(145deg,rgba(20,27,42,.96),rgba(12,16,25,.96));border-color:var(--nx-border);box-shadow:0 18px 55px rgba(0,0,0,.2)}
+.auth{padding:30px;border-radius:24px;box-shadow:0 28px 80px rgba(0,0,0,.34)}
+.auth h1{font-size:28px;letter-spacing:-.04em}
+.field,.composer textarea{transition:border-color .18s,box-shadow .18s}
+.field:focus,.composer textarea:focus{border-color:rgba(160,190,255,.45);box-shadow:0 0 0 3px rgba(120,158,240,.08)}
+button{transition:transform .16s ease,border-color .16s ease,background .16s ease}
+button:not(:disabled):active{transform:translateY(1px)}
+button.primary{background:linear-gradient(135deg,#dce8ff,#a9c5ff);box-shadow:0 8px 26px rgba(117,153,225,.2)}
+.messages{scrollbar-width:thin;scrollbar-color:#303c55 transparent}
+.message{border-radius:16px}
+.message.assistant{background:linear-gradient(145deg,rgba(22,29,44,.8),rgba(15,20,31,.8));border-color:rgba(151,177,226,.13)}
+.message.user{background:linear-gradient(145deg,rgba(46,66,106,.78),rgba(30,43,69,.9))}
+.actions{flex-wrap:wrap}
+.nexus-top-actions{display:flex;align-items:center;gap:10px}
+.nexus-engine{padding:7px 10px;border:1px solid rgba(133,180,255,.2);border-radius:20px;color:#a8c4f6;font-size:9px;font-weight:800;letter-spacing:.12em}
+.nexus-theme-toggle{width:34px;height:34px;border:1px solid var(--nx-border);border-radius:10px;background:rgba(255,255,255,.035);color:#c5d5f3;font-size:17px}
+.nexus-history-search{width:100%;margin:12px 0;padding:10px 12px;border:1px solid var(--nx-border);border-radius:11px;background:rgba(5,8,14,.34);color:#eef2ff;font-size:12px}
+.nexus-history-search::placeholder{color:#75829a}
+.nexus-quick-prompts{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 10px}
+.nexus-prompt{padding:7px 10px;border:1px solid var(--nx-border);border-radius:20px;background:rgba(130,160,220,.06);color:#aabbd9;font-size:10px}
+.nexus-prompt:hover{border-color:rgba(169,197,255,.38);background:rgba(130,160,220,.12)}
+.nexus-composer-meta{padding:5px 2px 0;color:#6f7d96;font-size:9px}
+.nexus-copy{display:block;width:max-content;margin:6px 0 12px;padding:6px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:#8192b2;font-size:10px}
+.nexus-copy:hover{border-color:var(--nx-border);background:rgba(140,170,230,.08);color:#d2e0fa}
+.nexus-auth-note{margin-top:16px;text-align:center;color:#74829b;font-size:10px}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="light"] body{background:radial-gradient(ellipse at 50% -18%,rgba(120,155,220,.2),transparent 52%),#edf1f8;color:#182235}
+:root[data-theme="light"] .panel,:root[data-theme="light"] .composer{background:rgba(255,255,255,.92);border-color:#dbe2ee;color:#182235}
+:root[data-theme="light"] .message.assistant{background:#f5f7fb;color:#26344b;border-color:#e0e6f0}
+:root[data-theme="light"] .message.user{background:#e5edfc;color:#1d2b45}
+:root[data-theme="light"] .composer textarea,:root[data-theme="light"] .field,:root[data-theme="light"] .nexus-history-search{background:#f7f9fc;color:#182235;border-color:#dbe2ee}
+:root[data-theme="light"] .brand,:root[data-theme="light"] .top .muted{color:#182235}
+@media(max-width:600px){.shell{padding:12px 10px}.top{gap:8px}.nexus-engine{display:none}.nexus-quick-prompts{overflow-x:auto;flex-wrap:nowrap;padding-bottom:3px}.nexus-prompt{white-space:nowrap}.nexus-composer-meta{font-size:8px}}
