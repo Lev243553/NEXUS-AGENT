@@ -16,7 +16,7 @@ const appError = (code, message) => ({ code, message });
 const hash = value => createHash("sha256").update(value).digest("hex");
 const operationKey = (userId, operationId) => userId + ":" + operationId;
 const publicUser = u => ({ id: u.id, email: u.email, createdAt: u.createdAt });
-const lowerStatus = value => value === "RECONCILIATION_REQUIRED" ? "reconciliation_required" : String(value || "").toLowerCase();
+const lowerStatus = value => value === "RECONCILIATION_REQUIRED" ? "reconciliation_required" : ["CREATED", "RESERVED", "PREPARED", "DISPATCHING"].includes(value) ? "running" : String(value || "").toLowerCase();
 function apiError(res, status, code, message) { return res.status(status).json({ code, httpStatus: status, message }); }
 function cookie(req, key) {
   for (const part of (req.headers.cookie || "").split(";")) {
