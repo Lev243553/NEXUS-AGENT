@@ -198,6 +198,12 @@ app.post("/api/chat", auth, async (req, res) => {
   const controller = new AbortController();
   const streamState = { controller, userId: req.user.id, stopRequested: false, accepted: false, completing: false };
   activeStreams.set(key, streamState);
+  const latestOperation = await findOperation(req.user.id, operationId);
+  if (latestOperation?.stopRequestedAt) {
+    await updateOperation(op, { lifecycle: "aborted", completedAt: new Date().toISOString(), deliveryUncertain: false, reconciliationStatus: "none" });
+    activeStreams.delete(key);
+    return res.json({ operation: publicOperation(await findOperation(req.user.id, operationId)) });
+  }
   res.on("close", () => {
     if (!res.writableEnded && !streamState.completing) controller.abort(new Error("CLIENT_DISCONNECTED"));
   });
@@ -264,17 +270,14 @@ app.post("/api/chat", auth, async (req, res) => {
     if (!res.destroyed) { emit(res, "done", { operationId, messageId: assistant.id, status: "completed" }); res.end(); }
   } catch (error) {
     const aborted = streamState.stopRequested;
-    const disconnected = !res.writableEnded && (res.destroyed || error?.message === "CLIENT_DISCONNECTED");
-    const uncertain = streamState.accepted || !streamState.accepted;
     const lifecycle = aborted ? "aborted" : "RECONCILIATION_REQUIRED";
     await updateOperation(op, {
       lifecycle, completedAt: aborted ? new Date().toISOString() : null,
-      deliveryUncertain: uncertain, reconciliationStatus: "pending",
+      deliveryUncertain: true, reconciliationStatus: "pending",
       error: appError(aborted ? "ABORTED" : "DELIVERY_UNCERTAIN", aborted ? "Генерация остановлена; расход требует сверки." : "Результат запроса требует сверки.")
     });
     if (!res.headersSent) apiError(res, 503, "DELIVERY_UNCERTAIN", "Результат запроса требует сверки.");
     else if (!res.destroyed && !res.writableEnded) { emit(res, "error", appError(aborted ? "ABORTED" : "DELIVERY_UNCERTAIN", aborted ? "Генерация остановлена." : "Поток прерван; проверь статус операции.")); res.end(); }
-    void disconnected;
   } finally {
     if (activeStreams.get(key) === streamState) activeStreams.delete(key);
   }
@@ -290,7 +293,11 @@ app.post("/api/chat/stop", auth, async (req, res) => {
     return res.json({ ok: true, operation: publicOperation(op), idempotent: true });
   }
   const stream = activeStreams.get(key);
-  if (!stream || stream.completing) return res.json({ ok: true, operation: publicOperation(op), idempotent: true });
+  if (!stream) {
+    await updateOperation(op, { stopRequestedAt: new Date().toISOString() });
+    return res.status(202).json({ ok: true, status: "aborting", operationId: id });
+  }
+  if (stream.completing) return res.json({ ok: true, operation: publicOperation(op), idempotent: true });
   stream.stopRequested = true;
   stream.controller.abort(new Error("STOP_REQUESTED"));
   return res.status(202).json({ ok: true, status: "aborting", operationId: id });
