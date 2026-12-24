@@ -372,4 +372,9 @@ app.get("/api/conversations/:id/messages", auth, async (req, res) => {
 });
 
 await store.init();
-app.listen(PORT, "0.0.0.0", () => console.log("NEXUS vertical API listening on " + PORT));
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, "0.0.0.0", () => console.log("NEXUS API listening on " + PORT));
+}
+
+export { app };
