@@ -25,19 +25,15 @@ The Technical Specification, Readiness Checklist, Project Status, Decisions, and
 
 ## 3. Findings requiring documentation decisions
 
-### AUD-01 — Exact shared TypeScript contracts are incomplete
-**Severity: High | Area: Sections 02, 06, checklist section 1**
+### AUD-01 — Exact shared TypeScript contracts
+**Severity: High | Status: closed by the accepted shared-contract documentation.**
 
-The specification names `BaseEntity`, `UserOwnedEntity`, `ModelSelection`, `OperationContext`, `Conversation`, `Message`, `SiteProject`, `SiteVersion`, `UsageReservation`, `Subscription`, `PaymentEvent`, `ActiveStream`, and `APIError`, but does not provide complete field-level definitions for most of them. The checklist currently describes the common contracts as covered.
+The shared contract definitions and their constraints were subsequently recorded in `SHARED_CONTRACTS_V1.md` and synchronized with the technical specification. This historical finding is closed; it is not an implementation/test pass.
 
-**Required resolution:** add a versioned shared-contract appendix or linked schema file with required/optional fields, nullability, ID formats, enum values, ownership rules, and serialization boundaries. Keep `ActiveStreamRuntime` server-only and `SiteVersion` immutable. Do not infer missing fields during implementation.
+### AUD-02 — PublicModelInfo
+**Severity: High | Status: closed by the accepted public/internal catalog contract.**
 
-### AUD-02 — PublicModelInfo needs a normative declaration
-**Severity: High | Area: Section 02 and section 10**
-
-The prose describes the public fields but does not give a complete TypeScript declaration. `ModelCatalogEntry` extends `PublicModelInfo` and redeclares `capabilities` as `CatalogCapability[]`, while the public capability type and its relationship to the internal type are not explicitly declared. The text correctly says capabilities are potential capabilities, not runtime authorization.
-
-**Required resolution:** define a public capability union and an explicit compatibility relationship with the internal catalog type. Publish the exact `PublicModelInfo` response shape, including whether `enabled` is deliberately server-only. Add a testable rule that public serialization cannot expose provider mapping, credentials, internal prices, or server-only flags.
+The normative `PublicModelInfo` and independent `ModelCatalogEntry` declarations, capability relationship, allowlist serialization rule, and server-only fields are documented in the technical specification and shared contracts. This historical finding is closed; runtime verification remains part of implementation testing.
 
 ### AUD-03 — MVP access limits and 1.2 usage reservations need a precise boundary
 **Severity: Medium | Area: checklist section 6, spec section 05**
@@ -46,24 +42,20 @@ The checklist includes basic server-side access/limits in MVP 1.0, while the ful
 
 **Required resolution:** state explicitly that MVP 1.0 may enforce authentication, entitlement/access rules, and simple server-side request/rate limits, but does not implement paid subscription state, payment processing, webhook handling, token-cost settlement, or the 1.2 reservation ledger unless separately approved. Define the actual MVP Free limits in deployment configuration, or mark them as not yet decided.
 
-### AUD-04 — SSE event payloads and terminal error envelope are not fully specified
-**Severity: High | Area: Section 03, section 06**
+### AUD-04 — SSE event payloads and terminal error envelope
+**Severity: High | Status: closed by the accepted SSE contract.**
 
-Event names and selected fields are specified, but complete payload schemas are absent. The contract does not fully define the payload of `start`, `done`, and `error`, whether `error` carries a stable public code plus a safe message, how duplicate/late upstream terminal markers are handled, or whether heartbeat/comment frames are permitted.
-
-**Required resolution:** define discriminated TypeScript event types and JSON examples for all four events; define the exact terminal-event invariant, public error shape, heartbeat policy, and client handling of malformed/unknown events. Keep internal provider errors out of public payloads.
+The event payload interfaces, terminal-event invariant, safe public error envelope, heartbeat-comment policy, upstream terminal validation, and client completion rules are documented in Technical Specification section 03 and Decisions 17. This historical finding is closed; runtime behavior remains to be tested during implementation.
 
 ### AUD-05 — Retry safety and request idempotency
 **Severity: High | Status: policy documented; implementation and provider-specific verification pending**
 
 The normative retry boundary, attempt count, deadline, ambiguous upstream outcome rule, client-request revalidation, stable request identity, and UsageReservation/ActualUsage idempotency are now specified in Technical Specification sections 03 and 05 and Decision 27. Provider-specific idempotency support and runtime behavior still require implementation and tests; documentation does not claim those guarantees have been executed.
 
-### AUD-06 — Authentication and session lifecycle are architectural dependencies without a contract
-**Severity: High | Area: Sections 01, 07, 08, 09**
+### AUD-06 — Authentication and session lifecycle
+**Severity: High | Status: closed by the accepted session lifecycle contract.**
 
-Ownership checks and `userId` are mandatory, but the documentation does not define how a user is authenticated, how a session/token is issued and refreshed, how logout/revocation works, or how the API derives the trusted `userId`. This is a prerequisite for meaningful ownership and Stop authorization.
-
-**Required resolution:** document the MVP authentication mechanism, credential transport, expiry/refresh/revocation behavior, CSRF/CORS policy where applicable, and the rule that `userId` is derived from verified server-side identity rather than trusted from request payloads.
+Session ownership, authentication outcomes, idle/absolute lifetime, browser cookie and future Bearer transport, CSRF/Origin validation, revocation, and active-stream cancellation are documented in Technical Specification section 11 and Decisions 19–22. This historical finding is closed; runtime security verification remains pending implementation and tests.
 
 ### Legacy audit label AUD-07 — Storage Durability (obsolete numbering; not the canonical AUD-07)
 **Tracking location:** Technical Specification section 05, “JSON Storage durability and recovery”; Decision 28.
@@ -98,15 +90,14 @@ The following points were checked and are **not contradictions in the current do
 - The checklist's MVP "basic server-side access/limits" can coexist with 1.2 UsageReservation/billing, provided AUD-03 is resolved as a clear release boundary.
 - The Sprint 1B recovery record does not overstate the HTTP 404 checks; it limits the result to the exact paths and refs queried.
 
-## 5. Recommended closure order
+## 5. Remaining documentation closure order
 
-1. Close AUD-01 and AUD-02: shared/public contract schemas.
-2. Close AUD-04 and AUD-06: API event envelope and trusted identity.
-3. Close AUD-03 and AUD-05: MVP quota boundary and safe retry/idempotency policy.
-4. Track JSON Storage durability under its section 05 contract (legacy AUD-07 label retired) and complete the remaining TBD items under AUD-08.
-5. Close AUD-09 and AUD-10: test traceability and browser security matrix.
+1. Resolve the MVP access/billing boundary (AUD-03).
+2. Complete remaining retry/idempotency implementation evidence (AUD-05) and TBD operational configuration values (AUD-08).
+3. Add acceptance-test traceability (AUD-09).
+4. Define supported-browser preview security validation (AUD-10).
 
-These are documentation decisions. They do not authorize source edits, Sprint 1C, or changes to the frozen Sprint 1B revision.
+AUD-01, AUD-02, AUD-04, AUD-06 and canonical AUD-07 Session Security are closed documentation decisions. The legacy storage AUD-07 label is retired and its contract is recorded in section 05 / Decision 28. These audit statuses do not imply that application code or runtime tests exist.
 
 ## 6. Verified project boundary at audit time
 
