@@ -1,6 +1,4 @@
 name: implementation-ci
-permissions:
-  contents: write
 on:
   push:
     branches:
@@ -16,17 +14,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - name: Commit generated npm lockfile
-        if: github.event_name == 'push'
-        run: |
-          git add package-lock.json
-          if ! git diff --cached --quiet -- package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "build: add npm lockfile"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
       - run: npm run check
       - run: npm run test:integration
       - run: npm run build
