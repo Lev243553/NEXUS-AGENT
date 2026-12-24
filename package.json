@@ -7,7 +7,8 @@
     "start": "node backend/server.js",
     "dev": "vite --config client/vite.config.js --host 0.0.0.0",
     "build": "vite build --config client/vite.config.js",
-    "check": "node --check backend/server.js && node --check backend/storage.js && node --check client/src/app.js"
+    "check": "node --check backend/server.js && node --check backend/storage.js && node --check client/src/app.js",
+    "test:integration": "node --test test/integration.test.js"
   },
   "engines": {
     "node": ">=20"
