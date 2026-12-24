@@ -1,4 +1,7 @@
 import "./enhancements.js";
+import { LocalMemory } from "./local-memory.js";
+
+const localMemory = new LocalMemory();
 import { Capacitor, registerPlugin } from "@capacitor/core";
 
 const SecureToken = registerPlugin("SecureToken");
@@ -41,12 +44,12 @@ async function api(url, options = {}) {
 }
 function savePending(pending) {
   state.pending = pending;
-  if (pending) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-  else sessionStorage.removeItem(PENDING_KEY);
+  if (pending) localStorage.setItem(PENDING_KEY, JSON.stringify({ ...pending, userId: state.user?.id || pending.userId || null }));
+  else localStorage.removeItem(PENDING_KEY);
 }
 function readPending() {
   try {
-    const value = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+    const value = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
     return value && typeof value.operationId === "string" ? value : null;
   } catch { return null; }
 }
@@ -140,6 +143,7 @@ async function authenticate(path, email, password) {
   }
   state.user = data.user;
   state.csrfToken = data.csrfToken || null;
+  await localMemory.setAccount(state.user);
   await refreshHistory();
   render();
   await recoverPending();
@@ -166,6 +170,7 @@ async function restore() {
     const data = await api("/api/auth/session");
     state.user = data.user;
     state.csrfToken = data.csrfToken || null;
+    await localMemory.setAccount(state.user);
     await refreshHistory();
     if (state.pending?.conversationId) await loadConversation(state.pending.conversationId);
     await recoverPending();
@@ -178,12 +183,25 @@ async function refreshHistory() {
   try {
     const data = await api("/api/conversations");
     state.history = data.conversations || [];
-  } catch { state.history = []; }
+    await localMemory.setHistory(state.user?.id, state.history);
+  } catch (error) {
+    state.history = await localMemory.getHistory(state.user?.id);
+    if (state.history.length) state.error = "Нет связи с облаком. Показана локальная копия диалогов.";
+  }
 }
 async function loadConversation(id) {
   state.conversationId = id;
-  const data = await api("/api/conversations/" + encodeURIComponent(id) + "/messages?afterSequence=0&limit=200");
-  state.messages = data.messages || [];
+  try {
+    const data = await api("/api/conversations/" + encodeURIComponent(id) + "/messages?afterSequence=0&limit=200");
+    state.messages = data.messages || [];
+    await localMemory.setMessages(state.user?.id, id, state.messages);
+    state.error = "";
+  } catch (error) {
+    state.messages = await localMemory.getMessages(state.user?.id, id);
+    state.error = state.messages.length
+      ? "Нет связи с облаком. Показана локальная копия сообщений."
+      : error.message;
+  }
   render();
 }
 async function refreshOperation(operationId) {
@@ -195,6 +213,7 @@ async function refreshMessages(conversationId) {
   const data = await api("/api/conversations/" + encodeURIComponent(conversationId) + "/messages?afterSequence=0&limit=200");
   state.conversationId = conversationId;
   state.messages = data.messages || [];
+  await localMemory.setMessages(state.user?.id, conversationId, state.messages);
   await refreshHistory();
   render();
 }
