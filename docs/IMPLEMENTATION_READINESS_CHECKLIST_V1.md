@@ -4,6 +4,8 @@
 
 ## 1. Полнота спецификации
 
+- [ ] Foundation Contract: UUIDv7 IDs, UTC timestamps, BaseEntity/UserOwnedEntity, OperationContext, normalized APIError, model DTO projection, MVP Free operation accounting, unified RuntimeConfig and validation matrix. Документ описан; runtime implementation/tests не выполнены.
+
 - [ ] Раздел 01: назначение, архитектурные слои, релизы 1.0/1.1/1.2/2.0.
 - [ ] Раздел 02: словарь идентификаторов, UTC ISO 8601, все общие контракты.
 - [ ] Разделы 03 и 10: Model Router, каталог, CLODEx, SSE, Stop, disconnect, upstream terminal validation, три timeout, retry boundary.
@@ -58,7 +60,7 @@ flowchart TD
 ## 4. MVP 1.0 implementation order
 
 1. **Sprint 1B gate:** obtain real output of all seven npm checks on unchanged Sprint 1B Revision 2.3 files. Do not edit frozen files.
-2. **Shared contracts/catalog:** PublicModelInfo, ModelCatalogEntry, conversation/message, stream/runtime and APIError contracts; sync authorized CLODEx /v1/models; filter by key/channel/capability/endpoint/release. Free token/openai models are candidates; image-generation excluded from chat pipeline.
+2. **Foundation/shared contracts and catalog:** UUIDv7/date validators, BaseEntity/UserOwnedEntity, OperationContext, APIError, RuntimeConfig, PublicModelInfo, ModelCatalogEntry and `toPublicModelInfo`; then sync authorized CLODEx /v1/models and filter by key/channel/capability/endpoint/release. Free token/openai models are candidates; image-generation excluded from chat pipeline.
 3. **StorageRepository:** users, conversations, messages, ownership checks and process-local KeyedMutex in one API process/data directory.
 4. **Router/provider adapter:** protocol-neutral AIProviderAdapter; CLODEx Chat Completions adapter; connect/response/deadline timeouts; terminal/finish_reason validation; bounded transient retry before SSE start only.
 5. **SSE/Stop/disconnect:** start, delta sequence from 1, done only after persistence, one terminal error; ActiveStreamRuntime registry and atomic transitions; ownership validation for Stop; cleanup on every terminal path.
@@ -86,7 +88,7 @@ This order is a planning checklist, not permission to open a closed sprint or cl
 | Chat | Chat Completions, SSE, Stop, history | Responses API adapter |
 | Models | Dynamic verified chat catalog; text free candidates | Image generation adapter |
 | Site Builder | Spec/types only, disabled | 1.1 |
-| Billing | Basic server-side access/limits | 1.2 subscriptions, usage reservations, webhooks |
+| Billing / usage | Free access gate, idempotent operation-level UsageReservation/ActualUsage without monetary settlement | 1.2 paid settlement, subscriptions, payments, webhooks and full billing ledger |
 | Storage | JSON single process | PostgreSQL migration |
 | Platform | Web | Android 2.0 |
 
