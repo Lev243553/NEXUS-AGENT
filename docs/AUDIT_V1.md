@@ -5,6 +5,8 @@
 **Baseline:** `390d73d69acf5ebaa6e302d5fbd45816849bd511`  
 **Scope:** documentation only. No application source files, frozen Sprint 1B files, or sprint states were changed.
 
+**Audit numbering clarification:** AUD-07 is the canonical, accepted **Session Security & Abuse Protection** audit (documented in Technical Specification section 12 and Decisions 23–26). The older AUD-07 label previously used for Storage Durability is obsolete and must not be used as a current audit identifier; that storage finding is tracked in the Technical Specification's JSON Storage durability block and Decision 28. Retry/idempotency is tracked under AUD-05 and Decision 27.
+
 ## 1. Executive result
 
 The Technical Specification, Readiness Checklist, Project Status, Decisions, and Sprint 1B recovery record are broadly consistent on release boundaries and the principal runtime safety rules: server-side model routing, no silent fallback, SSE completion integrity, retry boundary, Stop/disconnect separation, immutable SiteVersion, JSON single-process storage, and verification discipline.
@@ -51,12 +53,10 @@ Event names and selected fields are specified, but complete payload schemas are 
 
 **Required resolution:** define discriminated TypeScript event types and JSON examples for all four events; define the exact terminal-event invariant, public error shape, heartbeat policy, and client handling of malformed/unknown events. Keep internal provider errors out of public payloads.
 
-### AUD-05 — Retry safety and request idempotency need a concrete policy
-**Severity: High | Area: Sections 03 and 05, Decisions 6 and 10**
+### AUD-05 — Retry safety and request idempotency
+**Severity: High | Status: policy documented; implementation and provider-specific verification pending**
 
-The spec permits bounded retries before client `start` and ties attempts to `requestId`/`operationId`, but it does not define the transient-error allowlist, retry count, backoff ceiling/jitter, or how the server knows that an upstream request which timed out before the client start was not already processed and billable by the provider.
-
-**Required resolution:** define retryable error classes and limits in configuration. Specify whether the adapter can safely retry each failure class, how duplicate upstream attempts are reconciled, and how request/operation idempotency behaves when the provider offers no idempotency key. Never retry ambiguous non-idempotent failures by default.
+The normative retry boundary, attempt count, deadline, ambiguous upstream outcome rule, client-request revalidation, stable request identity, and UsageReservation/ActualUsage idempotency are now specified in Technical Specification sections 03 and 05 and Decision 27. Provider-specific idempotency support and runtime behavior still require implementation and tests; documentation does not claim those guarantees have been executed.
 
 ### AUD-06 — Authentication and session lifecycle are architectural dependencies without a contract
 **Severity: High | Area: Sections 01, 07, 08, 09**
@@ -65,19 +65,15 @@ Ownership checks and `userId` are mandatory, but the documentation does not defi
 
 **Required resolution:** document the MVP authentication mechanism, credential transport, expiry/refresh/revocation behavior, CSRF/CORS policy where applicable, and the rule that `userId` is derived from verified server-side identity rather than trusted from request payloads.
 
-### AUD-07 — Storage atomicity and crash recovery are not yet implementable from prose alone
-**Severity: Medium | Area: Sections 05 and 09**
+### Legacy audit label AUD-07 — Storage Durability (obsolete numbering; not the canonical AUD-07)
+**Tracking location:** Technical Specification section 05, “JSON Storage durability and recovery”; Decision 28.
 
-The spec requires atomic quota/reservation operations and describes a common user/quota lock, but does not define lock-key ordering, cross-file transaction strategy, crash recovery for partially written JSON, or the durable write protocol. It also does not specify how concurrent writes affecting different entities are serialized safely.
+This finding previously used the identifier AUD-07 before Session Security & Abuse Protection was assigned and accepted as canonical AUD-07. The old storage label is retired to avoid collision. Its documentation requirements are now recorded under the JSON Storage durability block and Decision 28. Single-file atomic replacement is specified; multi-file transactions are explicitly not guaranteed. Runtime crash-recovery behavior remains unimplemented and unverified.
 
-**Required resolution:** document the JSON repository's atomic write protocol, lock scope/order, temporary-file/rename behavior, recovery procedure, and backup expectations. If these guarantees cannot be met with the chosen file layout, narrow the MVP guarantees rather than claiming transactional behavior.
+### AUD-08 — Configuration defaults and operational limits
+**Severity: Medium | Status: partially documented; remaining values TBD**
 
-### AUD-08 — Configuration defaults and operational limits remain open
-**Severity: Medium | Area: Sections 03–05, 07**
-
-Connect, response, and total-operation timeouts are named but have no defaults. Retry count/backoff, request and response size limits, usage/reservation TTL, model synchronization cadence, Free quotas, and log retention are also not numerically fixed.
-
-**Required resolution:** create a configuration reference with units, defaults, allowed ranges, environment-variable names, and safe fallback behavior. Values may remain explicitly TBD before deployment, but must not be guessed in code or described as verified.
+Starting defaults are now recorded in Technical Specification section 03 and Decision 29: connect timeout 5 s, first-byte response timeout 30 s, total stream deadline 180 s, two retries after the initial attempt, and 250 ms base backoff. Inter-chunk idle timeout, backoff ceiling, request/response size limits, usage/reservation TTL, model synchronization cadence, Free quotas, log retention, allowed ranges, and environment-variable names remain TBD and must not be guessed in code or described as verified.
 
 ### AUD-09 — Acceptance criteria need traceability to tests
 **Severity: Medium | Area: Section 08 and checklist section 5**
@@ -107,7 +103,7 @@ The following points were checked and are **not contradictions in the current do
 1. Close AUD-01 and AUD-02: shared/public contract schemas.
 2. Close AUD-04 and AUD-06: API event envelope and trusted identity.
 3. Close AUD-03 and AUD-05: MVP quota boundary and safe retry/idempotency policy.
-4. Close AUD-07 and AUD-08: storage durability and configuration reference.
+4. Track JSON Storage durability under its section 05 contract (legacy AUD-07 label retired) and complete the remaining TBD items under AUD-08.
 5. Close AUD-09 and AUD-10: test traceability and browser security matrix.
 
 These are documentation decisions. They do not authorize source edits, Sprint 1C, or changes to the frozen Sprint 1B revision.
