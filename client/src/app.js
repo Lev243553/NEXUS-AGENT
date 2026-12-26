@@ -13,6 +13,14 @@ const state = {
 };
 const app = document.querySelector("#app");
 const PENDING_KEY = "nexus.pendingOperation.v1";
+const GUEST_ID_KEY = "nexus.guestId.v1";
+function getGuestId() {
+  try {
+    let id = localStorage.getItem(GUEST_ID_KEY);
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem(GUEST_ID_KEY, id); }
+    return id;
+  } catch { return crypto.randomUUID(); }
+}
 const el = (tag, attrs = {}, text = "") => {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -165,7 +173,7 @@ async function restore() {
       data = await api("/api/auth/session");
     } catch (error) {
       if (error.status !== 401) throw error;
-      data = await api("/api/auth/guest", { method: "POST", body: "{}" });
+      data = await api("/api/auth/guest", { method: "POST", body: JSON.stringify({ guestId: getGuestId() }) });
     }
     state.user = data.user;
     state.csrfToken = data.csrfToken || null;
