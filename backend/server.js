@@ -185,12 +185,22 @@ app.use((req, res, next) => {
 });
 
 app.post("/api/auth/guest", async (req, res) => {
+  const guestId = String(req.body?.guestId || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(guestId)) {
+    return apiError(res, 400, "VALIDATION_ERROR", "Некорректный идентификатор гостевого профиля.");
+  }
   try {
-    const user = {
-      id: randomUUID(), email: null, passwordHash: null, status: "active",
-      guest: true, createdAt: new Date().toISOString()
-    };
-    await store.update("users", "users", rows => rows.push(user));
+    let user;
+    await store.update("users", "guest:" + guestId, rows => {
+      user = rows.find(x => x.id === guestId && x.guest === true && x.status === "active");
+      if (!user) {
+        user = {
+          id: guestId, email: null, passwordHash: null, status: "active",
+          guest: true, createdAt: new Date().toISOString()
+        };
+        rows.push(user);
+      }
+    });
     return createSession(user, req, res);
   } catch {
     return apiError(res, 500, "INTERNAL_ERROR", "Не удалось запустить гостевой режим.");
