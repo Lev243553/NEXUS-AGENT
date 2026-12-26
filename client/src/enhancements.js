@@ -218,6 +218,40 @@ function enhance() {
     }
   }
 
+  if (top && !top.querySelector("[data-nexus-settings]")) {
+    const settingsButton = document.createElement("button");
+    settingsButton.type = "button";
+    settingsButton.className = "nexus-theme-toggle";
+    settingsButton.dataset.nexusSettings = "1";
+    settingsButton.textContent = "⚙";
+    settingsButton.setAttribute("aria-label", "Настройки подключений");
+    settingsButton.title = "Настройки подключений";
+    top.querySelector(".nexus-top-actions")?.append(settingsButton);
+    settingsButton.addEventListener("click", () => {
+      let dialog = shell.querySelector("[data-nexus-settings-dialog]");
+      if (!dialog) {
+        dialog = document.createElement("section");
+        dialog.dataset.nexusSettingsDialog = "1";
+        dialog.className = "panel";
+        dialog.style.cssText = "position:fixed;z-index:1000;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(92vw,520px);padding:24px;box-shadow:0 24px 80px #000b;border:1px solid var(--line,#303746);background:var(--panel,#11151d);";
+        const title = document.createElement("h2"); title.textContent = "Подключения";
+        const description = document.createElement("p"); description.textContent = "Ключ CLODEX API хранится только в этом браузере и отправляется серверу по HTTPS при генерации.";
+        const label = document.createElement("label"); label.textContent = "CLODEX API key"; label.style.display = "block";
+        const field = document.createElement("input"); field.type = "password"; field.autocomplete = "off"; field.placeholder = "Вставь API-ключ"; field.style.cssText = "width:100%;margin:10px 0;padding:14px;border-radius:12px;";
+        try { field.value = localStorage.getItem("nexus.clodexApiKey.v1") || ""; } catch {}
+        const status = document.createElement("p"); status.className = "muted"; status.textContent = field.value ? "Ключ сохранён на этом устройстве." : "Ключ пока не добавлен.";
+        const actions = document.createElement("div"); actions.className = "actions";
+        const save = document.createElement("button"); save.type = "button"; save.className = "primary"; save.textContent = "Сохранить";
+        const clear = document.createElement("button"); clear.type = "button"; clear.textContent = "Удалить ключ";
+        const close = document.createElement("button"); close.type = "button"; close.textContent = "Закрыть";
+        save.addEventListener("click", () => { const value = field.value.trim(); if (!value) { status.textContent = "Введи ключ или нажми «Удалить ключ»."; return; } localStorage.setItem("nexus.clodexApiKey.v1", value); status.textContent = "Ключ сохранён на этом устройстве."; });
+        clear.addEventListener("click", () => { localStorage.removeItem("nexus.clodexApiKey.v1"); field.value = ""; status.textContent = "Ключ удалён с этого устройства."; });
+        close.addEventListener("click", () => dialog.remove());
+        actions.append(save, clear, close); label.append(field); dialog.append(title, description, label, status, actions); shell.append(dialog);
+      }
+    });
+  }
+
   const auth = shell.querySelector(".auth");
   if (auth && !auth.querySelector(".nexus-auth-note")) {
     const note = document.createElement("div");
