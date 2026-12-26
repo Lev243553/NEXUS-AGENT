@@ -174,7 +174,7 @@ app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token");
+    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token, X-CLODEX-API-Key");
     res.setHeader("Access-Control-Max-Age", "600");
   }
   if (req.method === "OPTIONS") {
@@ -275,7 +275,8 @@ app.post("/api/chat", auth, async (req, res) => {
     await store.update("conversations", "conversation:" + conversation.id, rows => rows.push(conversation));
     op = await updateOperation(op, { conversationId: conversation.id });
   }
-  if (!process.env.CLODEX_API_KEY) {
+  const providerApiKey = String(req.headers["x-clodex-api-key"] || process.env.CLODEX_API_KEY || "").trim();
+  if (!providerApiKey) {
     await updateOperation(op, { lifecycle: "failed", completedAt: new Date().toISOString(), error: appError("PROVIDER_UNAVAILABLE", "Провайдер временно недоступен.") });
     return apiError(res, 503, "PROVIDER_UNAVAILABLE", "Провайдер временно недоступен.");
   }
@@ -300,7 +301,7 @@ app.post("/api/chat", auth, async (req, res) => {
   try {
     const upstream = await fetch(CLODEX_BASE + "/chat/completions", {
       method: "POST",
-      headers: { Authorization: "Bearer " + process.env.CLODEX_API_KEY, "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: { Authorization: "Bearer " + providerApiKey, "Content-Type": "application/json", Accept: "text/event-stream" },
       body: JSON.stringify({ model: MODEL, stream: true, messages: [{ role: "user", content: text }] }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180000)])
     });
