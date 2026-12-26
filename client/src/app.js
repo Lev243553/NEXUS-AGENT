@@ -68,30 +68,13 @@ function render() {
   const top = el("header", { className: "top" });
   top.append(el("div", { className: "brand" }, "NEXUS / AI PRO"));
   if (state.user) {
-    top.append(el("span", { className: "muted" }, state.user.email));
-    const logoutButton = el("button", {}, "Выйти");
-    logoutButton.onclick = logout;
-    top.append(logoutButton);
+    top.append(el("span", { className: "muted" }, "Гостевой режим · сохранение на устройстве"));
   }
   shell.append(top);
   if (!state.user) {
-    const box = el("form", { className: "panel auth" });
-    box.append(el("h1", {}, "Вход в NEXUS"));
-    const email = el("input", { class: "field", type: "email", placeholder: "Электронная почта", required: "" });
-    const password = el("input", { class: "field", type: "password", placeholder: "Пароль (минимум 12 символов)", required: "" });
-    const error = el("p", { className: "error" }, state.error);
-    const login = el("button", { class: "primary", type: "submit" }, "Войти");
-    const register = el("button", { type: "button" }, "Создать аккаунт");
-    box.append(email, password, login, register, error);
-    box.onsubmit = async event => {
-      event.preventDefault();
-      try { await authenticate("/api/auth/login", email.value, password.value); }
-      catch (err) { error.textContent = err.message; }
-    };
-    register.onclick = async () => {
-      try { await authenticate("/api/auth/register", email.value, password.value); }
-      catch (err) { error.textContent = err.message; }
-    };
+    const box = el("div", { className: "panel auth" });
+    box.append(el("h1", {}, "Подключаем NEXUS…"));
+    box.append(el("p", { className: "muted" }, state.error || "Запускаем гостевой режим без регистрации."));
     shell.append(box);
     app.append(shell);
     return;
@@ -177,7 +160,13 @@ async function restore() {
     if (!state.accessToken) { render(); return; }
   }
   try {
-    const data = await api("/api/auth/session");
+    let data;
+    try {
+      data = await api("/api/auth/session");
+    } catch (error) {
+      if (error.status !== 401) throw error;
+      data = await api("/api/auth/guest", { method: "POST", body: "{}" });
+    }
     state.user = data.user;
     state.csrfToken = data.csrfToken || null;
     bindPendingToUser();
@@ -186,7 +175,8 @@ async function restore() {
     if (state.pending?.conversationId) await loadConversation(state.pending.conversationId);
     await recoverPending();
   } catch (error) {
-    if (error.status !== 401) console.warn("Session restore unavailable", error);
+    state.error = "Не удалось запустить гостевой режим: " + error.message;
+    console.warn("Guest session restore unavailable", error);
   }
   render();
 }
