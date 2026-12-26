@@ -37,6 +37,7 @@ async function api(url, options = {}) {
     throw new Error("Не настроен адрес backend API. Добавьте VITE_API_BASE_URL в Variables репозитория GitHub и пересоберите APK.");
   }
   const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}) };
+  try { const providerKey = localStorage.getItem("nexus.clodexApiKey.v1"); if (providerKey) headers["X-CLODEX-API-Key"] = providerKey; } catch {}
   if (state.transport === "bearer" && state.accessToken) headers.Authorization = "Bearer " + state.accessToken;
   if (state.transport === "cookie" && state.csrfToken && ["POST", "PUT", "PATCH", "DELETE"].includes(String(options.method || "GET").toUpperCase())) headers["X-CSRF-Token"] = state.csrfToken;
   const response = await fetch(apiUrl(url), { ...options, headers, credentials: state.transport === "bearer" ? "omit" : "include" });
@@ -294,6 +295,7 @@ async function sendMessage(text, existingOperationId = null) {
     const controller = new AbortController();
     state.streamAbortController = controller;
     const streamHeaders = { "Content-Type": "application/json" };
+    try { const providerKey = localStorage.getItem("nexus.clodexApiKey.v1"); if (providerKey) streamHeaders["X-CLODEX-API-Key"] = providerKey; } catch {}
     if (state.transport === "bearer" && state.accessToken) streamHeaders.Authorization = "Bearer " + state.accessToken;
     if (state.transport === "cookie" && state.csrfToken) streamHeaders["X-CSRF-Token"] = state.csrfToken;
     const response = await fetch(apiUrl("/api/chat"), {
