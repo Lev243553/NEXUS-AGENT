@@ -184,6 +184,19 @@ app.use((req, res, next) => {
   next();
 });
 
+app.post("/api/auth/guest", async (req, res) => {
+  try {
+    const user = {
+      id: randomUUID(), email: null, passwordHash: null, status: "active",
+      guest: true, createdAt: new Date().toISOString()
+    };
+    await store.update("users", "users", rows => rows.push(user));
+    return createSession(user, req, res);
+  } catch {
+    return apiError(res, 500, "INTERNAL_ERROR", "Не удалось запустить гостевой режим.");
+  }
+});
+
 app.post("/api/auth/register", async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
