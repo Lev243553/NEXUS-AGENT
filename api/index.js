@@ -8,7 +8,7 @@ export default async function handler(req, res) {
 
   if (route !== null) {
     incoming.searchParams.delete("__nexus_path");
-    const safePath = route.replace(/^\\/+/, "");
+    const safePath = route.replace(/^\/+/, "");
     const query = incoming.searchParams.toString();
     req.url = "/api/" + safePath + (query ? "?" + query : "");
   }
