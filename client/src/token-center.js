@@ -1,7 +1,9 @@
+import { Capacitor, registerPlugin } from "@capacitor/core";
+const SecureToken = registerPlugin("SecureToken");
 const app = document.querySelector("#token-app");
 const ID_KEY = "nexus.guestId.v1";
 const SECRET_KEY = "nexus.guestSecret.v1";
-const state = { user:null, csrf:null, balance:0, ledger:[], isAdmin:false, keys:[], createdKeys:[], busy:false, notice:"", error:"" };
+const state = { user:null, csrf:null, balance:0, ledger:[], isAdmin:false, keys:[], createdKeys:[], busy:false, notice:"", error:"", transport:Capacitor.isNativePlatform()?"bearer":"cookie", accessToken:null };
 const fmt = value => new Intl.NumberFormat("ru-RU").format(Number(value)||0);
 const esc = value => String(value??"").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
 function randomSecret() {
@@ -18,13 +20,17 @@ function guestIdentity() {
   } catch { id = id || crypto.randomUUID(); secret = secret || randomSecret(); }
   return { guestId:id, guestSecret:secret };
 }
+const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL||"").trim().replace(/\\/+$/,"");
+function apiUrl(path){return API_BASE_URL?API_BASE_URL+(path.startsWith("/")?path:"/"+path):path;}
 async function api(path, options={}) {
+  if(Capacitor.isNativePlatform()&&!API_BASE_URL) throw new Error("Не настроен VITE_API_BASE_URL для Android.");
   const method = String(options.method||"GET").toUpperCase();
   const headers = { ...(options.body?{"Content-Type":"application/json"}:{}), ...(options.headers||{}) };
-  if (state.csrf && ["POST","PUT","PATCH","DELETE"].includes(method)) headers["X-CSRF-Token"] = state.csrf;
-  const response = await fetch(path,{...options,headers,credentials:"include"});
+  if(state.transport==="bearer"&&state.accessToken) headers.Authorization="Bearer "+state.accessToken;
+  if(state.transport==="cookie"&&state.csrf&&["POST","PUT","PATCH","DELETE"].includes(method)) headers["X-CSRF-Token"]=state.csrf;
+  const response = await fetch(apiUrl(path),{...options,headers,credentials:state.transport==="bearer"?"omit":"include"});
   const data = await response.json().catch(()=>({}));
-  if (!response.ok) throw Object.assign(new Error(data.message||"Ошибка запроса: "+response.status),{status:response.status});
+  if(!response.ok) throw Object.assign(new Error(data.message||"Ошибка запроса: "+response.status),{status:response.status});
   return data;
 }
 function message(value="",error=false) { state.notice=error?"":value; state.error=error?value:""; }
@@ -84,9 +90,23 @@ async function loadDashboard(){
 async function boot(){
   renderLoading();
   try{
-    let data;
-    try{data=await api("/api/auth/session");}
-    catch(err){if(err.status!==401)throw err;const identity=guestIdentity();data=await api("/api/auth/guest",{method:"POST",body:JSON.stringify(identity)});}
+    if(state.transport==="bearer"){
+      const stored=await SecureToken.get();
+      state.accessToken=stored?.token||null;
+    }
+    let data=null;
+    if(state.transport!=="bearer"||state.accessToken){
+      try{data=await api("/api/auth/session");}
+      catch(err){if(err.status!==401)throw err;state.accessToken=null;if(state.transport==="bearer")await SecureToken.clear().catch(()=>{});}
+    }
+    if(!data){
+      const identity=guestIdentity();
+      data=await api("/api/auth/guest",{method:"POST",body:JSON.stringify({...identity,...(state.transport==="bearer"?{transport:"bearer"}:{})})});
+      if(state.transport==="bearer"){
+        if(!data.accessToken)throw new Error("Сервер не выдал защищённую гостевую сессию.");
+        state.accessToken=data.accessToken;await SecureToken.save({token:state.accessToken});
+      }
+    }
     state.user=data.user;state.csrf=data.csrfToken||null;await loadDashboard();
   }catch(err){state.error="Не удалось открыть кошелёк: "+err.message;renderLoading();}
 }
