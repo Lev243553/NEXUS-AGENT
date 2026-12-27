@@ -454,10 +454,23 @@ app.get("/api/conversations/:id/messages", auth, async (req, res) => {
   res.json({ messages, afterSequence, nextAfterSequence, hasMore: all.length > messages.length });
 });
 
-await store.init();
+let storeInitialization;
+export function initializeStore() {
+  if (!storeInitialization) storeInitialization = store.init();
+  return storeInitialization;
+}
 
 if (!process.env.VERCEL) {
-  app.listen(PORT, "0.0.0.0", () => console.log("NEXUS API listening on " + PORT));
+  initializeStore()
+    .then(() => app.listen(PORT, "0.0.0.0", () => console.log("NEXUS API listening on " + PORT)))
+    .catch(error => {
+      console.error("NEXUS_STORAGE_INIT_FAILED", {
+        name: error?.name,
+        code: error?.code,
+        message: error?.message
+      });
+      process.exitCode = 1;
+    });
 }
 
 export { app };
