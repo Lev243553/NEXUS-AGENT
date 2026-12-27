@@ -20,7 +20,7 @@ function guestIdentity() {
   } catch { id = id || crypto.randomUUID(); secret = secret || randomSecret(); }
   return { guestId:id, guestSecret:secret };
 }
-const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL||"").trim().replace(/\\/+$/,"");
+const API_BASE_URL = String(import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 function apiUrl(path){return API_BASE_URL?API_BASE_URL+(path.startsWith("/")?path:"/"+path):path;}
 async function api(path, options={}) {
   if(Capacitor.isNativePlatform()&&!API_BASE_URL) throw new Error("Не настроен VITE_API_BASE_URL для Android.");
