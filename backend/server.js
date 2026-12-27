@@ -46,6 +46,7 @@ const origins = new Set([
   "http://localhost",
   "https://nexus-ai-pro-v1.vercel.app",
   "https://nexus-ai-pro-v1-lev243553.vercel.app",
+  "https://nexus-ai-pro-v1-git-feature-nexus-ultra-token-keys-lev243553.vercel.app",
   ...(process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim().replace(/\/+$/, "")).filter(Boolean)
 ]);
 const terminal = new Set(["completed", "failed", "aborted", "RECONCILIATION_REQUIRED"]);
