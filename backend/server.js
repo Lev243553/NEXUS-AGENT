@@ -239,6 +239,118 @@ app.post("/api/auth/logout", auth, async (req, res) => {
 });
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "nexus-api", version: "vertical-slice-2" }));
 
+// Token keys are stored in one transactional collection so redemption and credit
+// allocation happen atomically across serverless instances.
+function isTokenAdmin(user) {
+  const emails = String(process.env.NEXUS_ADMIN_EMAILS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  const ids = String(process.env.NEXUS_ADMIN_USER_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
+  return Boolean((user?.email && emails.includes(user.email.toLowerCase())) || ids.includes(user?.id));
+}
+function tokenAccount(rows, userId) {
+  let account = rows.find(x => x.type === "account" && x.userId === userId);
+  if (!account) {
+    account = { type: "account", userId, balance: 0, updatedAt: new Date().toISOString() };
+    rows.push(account);
+  }
+  return account;
+}
+app.get("/api/tokens/me", auth, async (req, res) => {
+  try {
+    const rows = await store.read("token_store");
+    const account = rows.find(x => x.type === "account" && x.userId === req.user.id);
+    const ledger = rows.filter(x => x.type === "ledger" && x.userId === req.user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 30)
+      .map(({ id, kind, amount, description, createdAt }) => ({ id, kind, amount, description, createdAt }));
+    res.json({ balance: account?.balance || 0, ledger, isAdmin: isTokenAdmin(req.user) });
+  } catch { apiError(res, 500, "TOKEN_STORE_UNAVAILABLE", "Не удалось загрузить баланс."); }
+});
+app.post("/api/tokens/redeem", auth, async (req, res) => {
+  const code = String(req.body?.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (!/^NEXUS[0-9A-F]{18}$/.test(code)) return apiError(res, 400, "INVALID_KEY", "Проверь формат ключа.");
+  const codeHash = hash(code);
+  let outcome = null;
+  try {
+    await store.update("token_store", ["key:" + codeHash, "user:" + req.user.id], rows => {
+      const key = rows.find(x => x.type === "key" && x.codeHash === codeHash);
+      if (!key) { outcome = { status: 404, code: "KEY_NOT_FOUND", message: "Ключ не найден." }; return; }
+      if (key.status !== "active") { outcome = { status: 409, code: "KEY_ALREADY_USED", message: "Ключ уже использован или заблокирован." }; return; }
+      if (key.expiresAt && Date.parse(key.expiresAt) <= Date.now()) {
+        key.status = "expired";
+        outcome = { status: 410, code: "KEY_EXPIRED", message: "Срок действия ключа истёк." };
+        return;
+      }
+      const account = tokenAccount(rows, req.user.id);
+      account.balance += key.amount;
+      account.updatedAt = new Date().toISOString();
+      key.status = "redeemed";
+      key.redeemedBy = req.user.id;
+      key.redeemedAt = new Date().toISOString();
+      rows.push({
+        type: "ledger", id: randomUUID(), userId: req.user.id, kind: "topup",
+        amount: key.amount, description: "Активация токен-ключа", keyId: key.id,
+        createdAt: key.redeemedAt
+      });
+      outcome = { status: 200, balance: account.balance, added: key.amount };
+    });
+    if (!outcome || outcome.status !== 200) return apiError(res, outcome?.status || 500, outcome?.code || "REDEEM_FAILED", outcome?.message || "Не удалось активировать ключ.");
+    res.json({ ok: true, balance: outcome.balance, added: outcome.added });
+  } catch { apiError(res, 500, "TOKEN_STORE_UNAVAILABLE", "Не удалось активировать ключ. Попробуй позже."); }
+});
+app.get("/api/tokens/admin/keys", auth, async (req, res) => {
+  if (!isTokenAdmin(req.user)) return apiError(res, 403, "ADMIN_REQUIRED", "Доступ только для администратора.");
+  try {
+    const rows = await store.read("token_store");
+    const keys = rows.filter(x => x.type === "key")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 200)
+      .map(({ id, amount, status, createdAt, expiresAt, redeemedAt, redeemedBy }) => ({ id, amount, status, createdAt, expiresAt, redeemedAt, redeemedBy }));
+    res.json({ keys });
+  } catch { apiError(res, 500, "TOKEN_STORE_UNAVAILABLE", "Не удалось загрузить ключи."); }
+});
+app.post("/api/tokens/admin/keys", auth, async (req, res) => {
+  if (!isTokenAdmin(req.user)) return apiError(res, 403, "ADMIN_REQUIRED", "Доступ только для администратора.");
+  const amount = Number(req.body?.amount);
+  const count = Number(req.body?.count ?? 1);
+  const expiryDays = Number(req.body?.expiryDays ?? 0);
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1000000000 ||
+      !Number.isSafeInteger(count) || count < 1 || count > 100 ||
+      !Number.isSafeInteger(expiryDays) || expiryDays < 0 || expiryDays > 3650) {
+    return apiError(res, 400, "VALIDATION_ERROR", "Проверь сумму, количество ключей и срок действия.");
+  }
+  const createdAt = new Date().toISOString();
+  const expiresAt = expiryDays ? new Date(Date.now() + expiryDays * 86400000).toISOString() : null;
+  const created = Array.from({ length: count }, () => {
+    const raw = "NEXUS" + randomBytes(9).toString("hex").toUpperCase();
+    const code = "NEXUS-" + raw.slice(5, 11) + "-" + raw.slice(11, 17) + "-" + raw.slice(17);
+    return {
+      type: "key", id: randomUUID(), codeHash: hash(raw), amount, status: "active",
+      createdAt, createdBy: req.user.id, expiresAt, redeemedBy: null, redeemedAt: null,
+      displayCode: code
+    };
+  });
+  try {
+    await store.update("token_store", "admin:create-keys", rows => {
+      for (const key of created) {
+        const { displayCode, ...stored } = key;
+        rows.push(stored);
+      }
+    });
+    res.status(201).json({ keys: created.map(({ displayCode, id, amount, expiresAt }) => ({ code: displayCode, id, amount, expiresAt })) });
+  } catch { apiError(res, 500, "TOKEN_STORE_UNAVAILABLE", "Не удалось создать ключи."); }
+});
+app.post("/api/tokens/admin/keys/:id/revoke", auth, async (req, res) => {
+  if (!isTokenAdmin(req.user)) return apiError(res, 403, "ADMIN_REQUIRED", "Доступ только для администратора.");
+  let revoked = false;
+  try {
+    await store.update("token_store", "admin:revoke:" + req.params.id, rows => {
+      const key = rows.find(x => x.type === "key" && x.id === req.params.id);
+      if (key && key.status === "active") { key.status = "revoked"; key.revokedAt = new Date().toISOString(); revoked = true; }
+    });
+    if (!revoked) return apiError(res, 409, "KEY_NOT_REVOCABLE", "Ключ не найден или уже использован.");
+    res.json({ ok: true });
+  } catch { apiError(res, 500, "TOKEN_STORE_UNAVAILABLE", "Не удалось заблокировать ключ."); }
+});
+
 app.post("/api/chat", auth, async (req, res) => {
   const text = String(req.body?.text || "").trim();
   const operationId = String(req.body?.operationId || "");
