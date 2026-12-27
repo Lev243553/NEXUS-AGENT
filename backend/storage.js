@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 
-const FILES = ["users", "sessions", "conversations", "messages", "usage", "operations"];
+const FILES = ["users", "sessions", "conversations", "messages", "usage", "operations", "token_store"];
 const { Pool } = pg;
 
 export class KeyedMutex {
