@@ -9,17 +9,29 @@ const SecureToken = registerPlugin("SecureToken");
 const state = {
   user: null, csrfToken: null, conversationId: null, operationId: null,
   streaming: false, completing: false, messages: [], history: [], pending: null,
-  error: "", transport: (Capacitor.isNativePlatform() ? "bearer" : "cookie"), accessToken: null, streamAbortController: null
+  error: "", balance: 0, isAdmin: false, transport: (Capacitor.isNativePlatform() ? "bearer" : "cookie"), accessToken: null, streamAbortController: null
 };
 const app = document.querySelector("#app");
 const PENDING_KEY = "nexus.pendingOperation.v1";
 const GUEST_ID_KEY = "nexus.guestId.v1";
-function getGuestId() {
+const GUEST_SECRET_KEY = "nexus.guestSecret.v1";
+function randomGuestSecret() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+function getGuestIdentity() {
+  let guestId, guestSecret;
   try {
-    let id = localStorage.getItem(GUEST_ID_KEY);
-    if (!id) { id = crypto.randomUUID(); localStorage.setItem(GUEST_ID_KEY, id); }
-    return id;
-  } catch { return crypto.randomUUID(); }
+    guestId = localStorage.getItem(GUEST_ID_KEY);
+    guestSecret = localStorage.getItem(GUEST_SECRET_KEY);
+    if (!guestId) { guestId = crypto.randomUUID(); localStorage.setItem(GUEST_ID_KEY, guestId); }
+    if (!guestSecret) { guestSecret = randomGuestSecret(); localStorage.setItem(GUEST_SECRET_KEY, guestSecret); }
+  } catch {
+    guestId = guestId || crypto.randomUUID();
+    guestSecret = guestSecret || randomGuestSecret();
+  }
+  return { guestId, guestSecret };
 }
 const el = (tag, attrs = {}, text = "") => {
   const node = document.createElement(tag);
@@ -76,7 +88,12 @@ function render() {
   const top = el("header", { className: "top" });
   top.append(el("div", { className: "brand" }, "NEXUS / AI PRO"));
   if (state.user) {
-    top.append(el("span", { className: "muted" }, "Гостевой режим · сохранение на устройстве"));
+    const identity = el("span", { className: "muted nexus-account-id" }, "ID: " + String(state.user.id).slice(0, 8).toUpperCase());
+    identity.title = "Полный ID: " + state.user.id;
+    top.append(identity);
+    const wallet = el("a", { className: "nexus-wallet-link", href: "./token-center.html" }, new Intl.NumberFormat("ru-RU").format(state.balance) + " CR");
+    wallet.setAttribute("aria-label", "Открыть баланс и активацию ключа");
+    top.append(wallet);
   }
   shell.append(top);
   if (!state.user) {
@@ -165,21 +182,35 @@ async function restore() {
       render();
       return;
     }
-    if (!state.accessToken) { render(); return; }
   }
   try {
-    let data;
-    try {
-      data = await api("/api/auth/session");
-    } catch (error) {
-      if (error.status !== 401) throw error;
-      data = await api("/api/auth/guest", { method: "POST", body: JSON.stringify({ guestId: getGuestId() }) });
+    let data = null;
+    if (state.transport !== "bearer" || state.accessToken) {
+      try { data = await api("/api/auth/session"); }
+      catch (error) {
+        if (error.status !== 401) throw error;
+        state.accessToken = null;
+        if (state.transport === "bearer") await SecureToken.clear().catch(() => {});
+      }
+    }
+    if (!data) {
+      const identity = getGuestIdentity();
+      data = await api("/api/auth/guest", {
+        method: "POST",
+        body: JSON.stringify({ ...identity, ...(state.transport === "bearer" ? { transport: "bearer" } : {}) })
+      });
+      if (state.transport === "bearer") {
+        if (!data.accessToken) throw new Error("Сервер не выдал защищённую гостевую сессию.");
+        state.accessToken = data.accessToken;
+        await SecureToken.save({ token: state.accessToken });
+      }
     }
     state.user = data.user;
     state.csrfToken = data.csrfToken || null;
     bindPendingToUser();
     await localMemory.setAccount(state.user);
     await refreshHistory();
+    await refreshWallet();
     if (state.pending?.conversationId) await loadConversation(state.pending.conversationId);
     await recoverPending();
   } catch (error) {
@@ -187,6 +218,16 @@ async function restore() {
     console.warn("Guest session restore unavailable", error);
   }
   render();
+}
+async function refreshWallet() {
+  try {
+    const data = await api("/api/tokens/me");
+    state.balance = Number(data.balance) || 0;
+    state.isAdmin = Boolean(data.isAdmin);
+  } catch (error) {
+    state.balance = 0;
+    if (error.status !== 404) console.warn("Token wallet unavailable", error);
+  }
 }
 async function refreshHistory() {
   try {
