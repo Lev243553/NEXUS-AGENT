@@ -187,21 +187,30 @@ app.use((req, res, next) => {
 
 app.post("/api/auth/guest", async (req, res) => {
   const guestId = String(req.body?.guestId || "");
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(guestId)) {
-    return apiError(res, 400, "VALIDATION_ERROR", "Некорректный идентификатор гостевого профиля.");
+  const guestSecret = String(req.body?.guestSecret || "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(guestId) ||
+      !/^[A-Za-z0-9_-]{40,64}$/.test(guestSecret)) {
+    return apiError(res, 400, "VALIDATION_ERROR", "Некорректные данные гостевого профиля.");
   }
   try {
-    let user;
+    let user, rejected = false;
+    const guestSecretHash = hash(guestSecret);
     await store.update("users", "guest:" + guestId, rows => {
-      user = rows.find(x => x.id === guestId && x.guest === true && x.status === "active");
+      user = rows.find(x => x.id === guestId);
+      if (user && (user.guest !== true || user.status !== "active")) { rejected = true; return; }
+      if (user?.guestSecretHash && user.guestSecretHash !== guestSecretHash) { rejected = true; return; }
       if (!user) {
         user = {
           id: guestId, email: null, passwordHash: null, status: "active",
-          guest: true, createdAt: new Date().toISOString()
+          guest: true, guestSecretHash, createdAt: new Date().toISOString()
         };
         rows.push(user);
+      } else if (!user.guestSecretHash) {
+        // One-time migration for guest profiles created before guest-secret protection.
+        user.guestSecretHash = guestSecretHash;
       }
     });
+    if (rejected || !user) return apiError(res, 401, "GUEST_RECOVERY_DENIED", "Не удалось восстановить этот гостевой профиль. Проверь сохранённые данные устройства.");
     return createSession(user, req, res);
   } catch {
     return apiError(res, 500, "INTERNAL_ERROR", "Не удалось запустить гостевой режим.");
