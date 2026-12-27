@@ -561,3 +561,24 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* NEXUS monochrome studio */
+:root{--bg:#050505;--panel:rgba(15,15,15,.94);--panel-strong:#111;--panel-soft:rgba(255,255,255,.035);--line:rgba(255,255,255,.105);--line-strong:rgba(255,255,255,.19);--text:#f5f5f5;--muted:#a0a0a0;--muted-2:#737373;--blue:#dedede;--blue-bright:#fff;--blue-soft:rgba(255,255,255,.08)}
+body{background:radial-gradient(ellipse at 50% -35%,rgba(255,255,255,.085),transparent 55%),#050505}
+.nexus-brand-mark{border-color:rgba(255,255,255,.28);background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.035));color:#fff}
+.nexus-engine{border-color:rgba(255,255,255,.15);background:rgba(255,255,255,.055);color:#dedede}
+.nexus-sidebar{background:linear-gradient(160deg,#141414,#090909)}
+.messages{background:radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.035),transparent 52%),linear-gradient(155deg,#111,#090909)}
+.message{background:linear-gradient(145deg,#1b1b1b,#121212);border-color:rgba(255,255,255,.1)}
+.message.user{background:linear-gradient(145deg,#eee,#d6d6d6);color:#111;border-color:rgba(255,255,255,.45)}
+.nexus-new-chat{border-color:rgba(255,255,255,.24);background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.055));color:#fff}
+.actions button.primary{background:linear-gradient(135deg,#fff,#cfcfcf);color:#080808;box-shadow:0 7px 22px rgba(255,255,255,.08)}
+.nexus-prompt{border-color:rgba(255,255,255,.13);background:rgba(255,255,255,.035);color:#c4c4c4}
+.nexus-empty-mark{border-color:rgba(255,255,255,.23);background:linear-gradient(145deg,rgba(255,255,255,.15),rgba(255,255,255,.035));color:#fff}
+.nexus-empty-note:before,.status:before{background:#e7e7e7;box-shadow:0 0 10px rgba(255,255,255,.45)}
+:root[data-theme=light]{--bg:#f4f4f4;--panel:#fff;--text:#171717;--muted:#666;--muted-2:#888;--line:rgba(0,0,0,.1);--line-strong:rgba(0,0,0,.18)}
+:root[data-theme=light] body{background:radial-gradient(ellipse at 50% -20%,rgba(0,0,0,.05),transparent 55%),#f4f4f4}
+:root[data-theme=light] .nexus-sidebar,:root[data-theme=light] .messages,:root[data-theme=light] .composer,:root[data-theme=light] .auth{background:#fff;border-color:#e4e4e4}
+:root[data-theme=light] .message.assistant{background:#f6f6f6;border-color:#e7e7e7}
+:root[data-theme=light] .message.user{background:#171717;color:#fff}
+@media(max-width:820px){.shell{padding:12px 10px max(12px,env(safe-area-inset-bottom));gap:10px}.nexus-workspace{grid-template-columns:minmax(0,1fr);gap:10px}.nexus-sidebar{max-height:190px;padding:12px}.nexus-sidebar .history{max-height:80px}.messages{padding:16px 12px;border-radius:18px}.composer{padding:12px}}

@@ -239,11 +239,33 @@ app.post("/api/auth/logout", auth, async (req, res) => {
 });
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "nexus-api", version: "vertical-slice-2" }));
 
+
+const modelCatalogCache = new Map();
+app.get("/api/models", async (req, res) => {
+  const apiKey = String(req.headers["x-clodex-api-key"] || process.env.CLODEX_API_KEY || "").trim();
+  if (!apiKey) return apiError(res, 401, "CLODEX_KEY_REQUIRED", "Добавь CLODEX API key в настройках подключений.");
+  const cacheKey = hash(apiKey);
+  const cached = modelCatalogCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return res.json({ models: cached.models, source: "clodex", cached: true });
+  try {
+    const upstream = await fetch(CLODEX_BASE + "/models", { headers: { Authorization: "Bearer " + apiKey, Accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+    if (!upstream.ok) return apiError(res, 502, "MODEL_CATALOG_UNAVAILABLE", "CLODEX не вернул каталог моделей.");
+    const payload = await upstream.json();
+    const raw = Array.isArray(payload) ? payload : Array.isArray(payload.data) ? payload.data : Array.isArray(payload.models) ? payload.models : [];
+    const models = raw.filter(item => item && typeof item.id === "string" && /^[a-zA-Z0-9._:/-]{1,160}$/.test(item.id))
+      .map(item => ({ id: item.id, name: typeof item.name === "string" ? item.name : item.id, provider: typeof item.owned_by === "string" ? item.owned_by : typeof item.provider === "string" ? item.provider : "CLODEX" }))
+      .sort((a, b) => a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name));
+    modelCatalogCache.set(cacheKey, { models, expiresAt: Date.now() + 300000 });
+    return res.json({ models, source: "clodex", cached: false });
+  } catch { return apiError(res, 502, "MODEL_CATALOG_UNAVAILABLE", "Не удалось получить каталог моделей CLODEX."); }
+});
+
 app.post("/api/chat", auth, async (req, res) => {
   const text = String(req.body?.text || "").trim();
   const operationId = String(req.body?.operationId || "");
   const requestedConversationId = String(req.body?.conversationId || "");
-  if (!text || text.length > 30000 || !/^[\w-]{8,100}$/.test(operationId)) return apiError(res, 400, "VALIDATION_ERROR", "Проверь текст и operationId.");
+  const modelId = String(req.body?.modelId || MODEL).trim();
+  if (!text || text.length > 30000 || !/^[\w-]{8,100}$/.test(operationId) || !/^[a-zA-Z0-9._:/-]{1,160}$/.test(modelId)) return apiError(res, 400, "VALIDATION_ERROR", "Проверь текст, модель и operationId.");
   let conversation = null;
   if (requestedConversationId) {
     conversation = (await store.read("conversations")).find(x => x.id === requestedConversationId && x.userId === req.user.id && x.status !== "deleted");
@@ -302,7 +324,7 @@ app.post("/api/chat", auth, async (req, res) => {
     const upstream = await fetch(CLODEX_BASE + "/chat/completions", {
       method: "POST",
       headers: { Authorization: "Bearer " + providerApiKey, "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify({ model: MODEL, stream: true, messages: [{ role: "user", content: text }] }),
+      body: JSON.stringify({ model: modelId, stream: true, messages: [{ role: "user", content: text }] }),
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(180000)])
     });
     if (!upstream.ok) {
@@ -315,7 +337,7 @@ app.post("/api/chat", auth, async (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders?.();
-    emit(res, "start", { operationId, conversationId: conversation.id, modelId: MODEL });
+    emit(res, "start", { operationId, conversationId: conversation.id, modelId });
     if (!upstream.body) throw new Error("PROVIDER_EMPTY_STREAM");
     const reader = upstream.body.getReader();
     const decoder = new TextDecoder();

@@ -1,4 +1,5 @@
 import "./enhancements.js";
+import "./ai-suite.js";
 import { LocalMemory } from "./local-memory.js";
 
 const localMemory = new LocalMemory();
@@ -300,7 +301,7 @@ async function sendMessage(text, existingOperationId = null) {
     const response = await fetch(apiUrl("/api/chat"), {
       method: "POST", credentials: state.transport === "bearer" ? "omit" : "include", signal: controller.signal,
       headers: streamHeaders,
-      body: JSON.stringify({ text, operationId, conversationId: state.conversationId })
+      body: JSON.stringify({ text, operationId, conversationId: state.conversationId, modelId: window.NEXUS_SELECTED_MODEL || undefined })
     });
     const contentType = response.headers.get("content-type") || "";
     if (!response.ok) {
