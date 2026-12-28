@@ -3,6 +3,7 @@ import helmet from "helmet";
 import { randomBytes, createHash, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { StorageRepository } from "./storage.js";
+import { createAiRouter } from "./ai-router.js";
 
 const scrypt = promisify(scryptCallback);
 let argon2ModulePromise;
@@ -165,6 +166,7 @@ async function persistMessage(message) {
 app.disable("x-powered-by");
 app.use(helmet({ crossOriginEmbedderPolicy: false }));
 app.use(express.json({ limit: "256kb" }));
+app.use("/api/ai", createAiRouter(auth));
 
 // Explicit CORS allowlist for browser clients and the Capacitor Android origin.
 app.use((req, res, next) => {

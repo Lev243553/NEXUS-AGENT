@@ -1,0 +1,1 @@
+const a=document.createElement("a");a.href="./studio.html";a.textContent="✦ AI Studio";Object.assign(a.style,{position:"fixed",right:"16px",top:"14px",zIndex:"9999",padding:"9px 13px",borderRadius:"12px",background:"#142b49",border:"1px solid #315987",color:"#cfe4ff",font:"600 12px Inter,system-ui",textDecoration:"none"});document.body.append(a);
